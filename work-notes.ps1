@@ -6,6 +6,8 @@ Add-Type -AssemblyName System.Windows.Forms
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dataFile = Join-Path $scriptDir 'work-notes-data.json'
 $OngoingKey = '_ongoing'
+$script:hideDailyDone = $false
+$script:hideOngoingDone = $false
 
 # ================= 数据读写 =================
 $global:notes = @{}
@@ -78,6 +80,22 @@ function Get-ProgressText($task) {
     return "$d/$total"
 }
 
+function Test-TaskFullyDone($task) {
+    if (-not [bool]$task.done) { return $false }
+    foreach ($sub in $task.subs) {
+        if (-not [bool]$sub.done) { return $false }
+    }
+    return $true
+}
+
+function Get-HiddenTaskCount($list) {
+    $count = 0
+    foreach ($task in $list) {
+        if (Test-TaskFullyDone $task) { $count++ }
+    }
+    return $count
+}
+
 $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
 
 # ================= 界面 =================
@@ -117,7 +135,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                         </ScrollViewer>
                     </Border>
                     <DockPanel Grid.Row="3" Margin="0,8,0,0">
-                        <Button x:Name="ClearDone" Content="清除已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
+                        <Button x:Name="HideDone" Content="隐藏已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
                         <TextBlock x:Name="CountText" VerticalAlignment="Center" Foreground="#8A7D3A"/>
                     </DockPanel>
                 </Grid>
@@ -146,7 +164,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                         </ScrollViewer>
                     </Border>
                     <DockPanel Grid.Row="3" Margin="0,8,0,0">
-                        <Button x:Name="OClearDone" Content="清除已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
+                        <Button x:Name="OHideDone" Content="隐藏已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
                         <TextBlock x:Name="OCountText" VerticalAlignment="Center" Foreground="#8A7D3A"/>
                     </DockPanel>
                 </Grid>
@@ -166,12 +184,12 @@ $DateText   = $window.FindName('DateText')
 $InputBox   = $window.FindName('InputBox')
 $AddBtn     = $window.FindName('AddBtn')
 $TaskList   = $window.FindName('TaskList')
-$ClearDone  = $window.FindName('ClearDone')
+$HideDone  = $window.FindName('HideDone')
 $CountText  = $window.FindName('CountText')
 $OInputBox  = $window.FindName('OInputBox')
 $OAddBtn    = $window.FindName('OAddBtn')
 $OTaskList  = $window.FindName('OTaskList')
-$OClearDone = $window.FindName('OClearDone')
+$OHideDone = $window.FindName('OHideDone')
 $OCountText = $window.FindName('OCountText')
 
 # ================= 小控件工厂 =================
@@ -254,6 +272,30 @@ $onAddSub = {
     }
 }
 
+$onEditTask = {
+    param($s, $e)
+    $task = $s.Tag.Task
+    $text = Show-InputDialog '编辑任务' '任务内容：' $task.text
+    if ($text) {
+        $task.text = $text
+        Save-Notes
+        Render-Daily
+        Render-Ongoing
+    }
+}
+
+$onEditSub = {
+    param($s, $e)
+    $tag = $s.Tag
+    $text = Show-InputDialog '编辑子任务' '子任务内容：' $tag.Sub.text
+    if ($text) {
+        $tag.Sub.text = $text
+        Save-Notes
+        Render-Daily
+        Render-Ongoing
+    }
+}
+
 $onToOngoing = {
     param($s, $e)
     $tag = $s.Tag
@@ -280,7 +322,7 @@ $onToToday = {
 }
 
 # ================= 渲染 =================
-function Render-TaskList($panel, $listKey, $isOngoing, $hintText) {
+function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
     $panel.Children.Clear()
     $list = Get-List $listKey
     if ($list.Count -eq 0) {
@@ -291,7 +333,24 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText) {
         [void]$panel.Children.Add($hint)
         return
     }
+
+    $visibleTasks = New-Object System.Collections.ArrayList
     foreach ($task in @($list.ToArray())) {
+        if (-not ($hideDone -and (Test-TaskFullyDone $task))) {
+            [void]$visibleTasks.Add($task)
+        }
+    }
+    if ($visibleTasks.Count -eq 0) {
+        $hint = New-Object System.Windows.Controls.TextBlock
+        $hint.Text = "已完成的 $($list.Count) 项已隐藏，点「显示已完成」可重新打开"
+        $hint.Foreground = '#B0A45E'
+        $hint.TextWrapping = 'Wrap'
+        $hint.Margin = '4,8'
+        [void]$panel.Children.Add($hint)
+        return
+    }
+
+    foreach ($task in $visibleTasks) {
         $tag = @{ Task = $task; Key = $listKey }
         $block = New-Object System.Windows.Controls.StackPanel
 
@@ -314,6 +373,12 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText) {
         $move.Tag = $tag
         [System.Windows.Controls.DockPanel]::SetDock($move, 'Right')
         [void]$row.Children.Add($move)
+
+        $editBtn = New-SmallButton '改' '编辑任务'
+        $editBtn.Tag = $tag
+        $editBtn.Add_Click($onEditTask)
+        [System.Windows.Controls.DockPanel]::SetDock($editBtn, 'Right')
+        [void]$row.Children.Add($editBtn)
 
         $subBtn = New-SmallButton '子' '添加子任务'
         $subBtn.Tag = $tag
@@ -342,8 +407,17 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText) {
         [void]$block.Children.Add($row)
 
         foreach ($sub in @($task.subs.ToArray())) {
+            if ($hideDone -and [bool]$sub.done) { continue }
             $srow = New-Object System.Windows.Controls.DockPanel
             $srow.Margin = '26,1,0,1'
+
+            $sedit = New-SmallButton '改' '编辑子任务'
+            $sedit.Width = 20
+            $sedit.Height = 20
+            $sedit.Tag = @{ Task = $task; Sub = $sub; Key = $listKey }
+            $sedit.Add_Click($onEditSub)
+            [System.Windows.Controls.DockPanel]::SetDock($sedit, 'Right')
+            [void]$srow.Children.Add($sedit)
 
             $sdel = New-SmallButton 'x' '删除子任务'
             $sdel.Width = 20
@@ -378,13 +452,40 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText) {
 function Update-Count {
     $list = Get-List $script:currentDate
     $done = @($list | Where-Object { $_.done }).Count
-    $CountText.Text = "共 $($list.Count) 项 · 已完成 $done"
+    $text = "共 $($list.Count) 项 · 已完成 $done"
+    if ($script:hideDailyDone) {
+        $hidden = Get-HiddenTaskCount $list
+        $text += " · 隐藏 $hidden"
+    }
+    $CountText.Text = $text
 }
 
 function Update-OCount {
     $list = Get-List $OngoingKey
     $done = @($list | Where-Object { $_.done }).Count
-    $OCountText.Text = "共 $($list.Count) 项 · 已完成 $done"
+    $text = "共 $($list.Count) 项 · 已完成 $done"
+    if ($script:hideOngoingDone) {
+        $hidden = Get-HiddenTaskCount $list
+        $text += " · 隐藏 $hidden"
+    }
+    $OCountText.Text = $text
+}
+
+function Update-HideButtons {
+    if ($script:hideDailyDone) {
+        $HideDone.Content = '显示已完成'
+        $HideDone.ToolTip = '重新显示已完成的任务，可取消勾选继续处理'
+    } else {
+        $HideDone.Content = '隐藏已完成'
+        $HideDone.ToolTip = '暂时隐藏已划掉的任务，不会删除'
+    }
+    if ($script:hideOngoingDone) {
+        $OHideDone.Content = '显示已完成'
+        $OHideDone.ToolTip = '重新显示已完成的任务，可取消勾选继续处理'
+    } else {
+        $OHideDone.Content = '隐藏已完成'
+        $OHideDone.ToolTip = '暂时隐藏已划掉的任务，不会删除'
+    }
 }
 
 function Render-Daily {
@@ -394,17 +495,17 @@ function Render-Daily {
     $d = [datetime]::ParseExact($script:currentDate, 'yyyy-MM-dd', $null)
     $weekNames = @('周日','周一','周二','周三','周四','周五','周六')
     $DateText.Text = $script:currentDate + ' ' + $weekNames[[int]$d.DayOfWeek] + $suffix
-    Render-TaskList $TaskList $script:currentDate $false '还没有事项，在上方输入后按回车添加'
+    Render-TaskList $TaskList $script:currentDate $false '还没有事项，在上方输入后按回车添加' $script:hideDailyDone
     Update-Count
 }
 
 function Render-Ongoing {
-    Render-TaskList $OTaskList $OngoingKey $true '还没有持续任务，在上方输入后按回车添加'
+    Render-TaskList $OTaskList $OngoingKey $true '还没有持续任务，在上方输入后按回车添加' $script:hideOngoingDone
     Update-OCount
 }
 
 # ================= 输入对话框 =================
-function Show-InputDialog($title, $label) {
+function Show-InputDialog($title, $label, $default = '') {
     $script:dialogValue = $null
     $w = New-Object System.Windows.Window
     $w.Title = $title
@@ -431,6 +532,7 @@ function Show-InputDialog($title, $label) {
     $tb.Padding = '4,0'
     $tb.VerticalContentAlignment = 'Center'
     $tb.BorderBrush = '#D9C97A'
+    $tb.Text = [string]$default
     [void]$sp.Children.Add($tb)
 
     $bp = New-Object System.Windows.Controls.StackPanel
@@ -461,6 +563,7 @@ function Show-InputDialog($title, $label) {
     [void]$sp.Children.Add($bp)
     $w.Content = $sp
     [void]$tb.Focus()
+    $tb.SelectAll()
     [void]$w.ShowDialog()
     if ($script:dialogValue) {
         $v = $script:dialogValue.Trim()
@@ -508,20 +611,14 @@ $TodayBtn.Add_Click({
     $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
     Render-Daily
 })
-$ClearDone.Add_Click({
-    $list = Get-List $script:currentDate
-    foreach ($item in @($list.ToArray())) {
-        if ($item.done) { $list.Remove($item) }
-    }
-    Save-Notes
+$HideDone.Add_Click({
+    $script:hideDailyDone = -not $script:hideDailyDone
+    Update-HideButtons
     Render-Daily
 })
-$OClearDone.Add_Click({
-    $list = Get-List $OngoingKey
-    foreach ($item in @($list.ToArray())) {
-        if ($item.done) { $list.Remove($item) }
-    }
-    Save-Notes
+$OHideDone.Add_Click({
+    $script:hideOngoingDone = -not $script:hideOngoingDone
+    Update-HideButtons
     Render-Ongoing
 })
 
@@ -529,6 +626,7 @@ $workArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $window.Left = $workArea.Right - $window.Width - 24
 $window.Top = $workArea.Bottom - $window.Height - 24
 
+Update-HideButtons
 Render-Daily
 Render-Ongoing
 [void]$InputBox.Focus()
