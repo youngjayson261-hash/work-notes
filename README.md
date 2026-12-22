@@ -33,9 +33,9 @@
 
 ## 每日提醒
 
-在程序目录运行一次 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install-reminder.ps1` 即可注册当前用户的每日提醒。每天 16:30 和 20:30（含周末，本机时间）各弹出一次皮卡丘。已安装下午提醒的用户再运行一次安装脚本即可补上晚间提醒。点「更新今日事项」打开便签并回到今天，点「先关闭」或 Esc 关闭本次提醒。便签可以关闭，Windows 需已登录。关机或休眠时无法准点显示，系统有机会在当天稍后补发。20:30 以后只补发晚间提醒。
+在程序目录运行一次 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install-reminder.ps1` 即可注册当前用户的每日提醒。每天 16:30、19:30 和 20:30（含周末，本机时间）各弹出一次皮卡丘。更新后再运行一次安装脚本即可补上缺少的时段，已有任务会保留。点「更新今日事项」打开便签并回到今天，点「先关闭」或 Esc 关闭本次提醒。便签可以关闭，Windows 需已登录。关机或休眠时无法准点显示，系统有机会在当天稍后补发。唤醒后只补发当天最近一个时段的提醒。
 
-任务计划程序中有两个独立任务 `WorkNotes-Progress-1630` 和 `WorkNotes-Progress-2030`，可以分别禁用或删除。移动程序目录后请先删除原任务，再在新目录重新注册。运行 `powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\reminder.ps1 -At 20:30` 即可预览晚间弹窗。下午的预览时间用 `16:30`。
+任务计划程序中有三个独立任务 `WorkNotes-Progress-1630`、`WorkNotes-Progress-1930` 和 `WorkNotes-Progress-2030`，可以分别禁用或删除。移动程序目录后请先删除原任务，再在新目录重新注册。运行 `powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\reminder.ps1 -At 20:30` 即可预览晚间弹窗。也可以把时间替换成 `16:30` 或 `19:30`。
 
 ## 界面操作说明
 

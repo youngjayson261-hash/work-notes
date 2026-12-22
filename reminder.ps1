@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$Scheduled,
-    [ValidateSet('16:30', '20:30')]
+    [ValidateSet('16:30', '19:30', '20:30')]
     [string]$At = '16:30'
 )
 
@@ -92,6 +92,7 @@ function New-Reminder([string]$time = '16:30') {
 
 function Get-ActiveReminderTime([datetime]$now) {
     if ($now.TimeOfDay -ge [TimeSpan]::Parse('20:30')) { return '20:30' }
+    if ($now.TimeOfDay -ge [TimeSpan]::Parse('19:30')) { return '19:30' }
     if ($now.TimeOfDay -ge [TimeSpan]::Parse('16:30')) { return '16:30' }
 }
 

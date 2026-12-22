@@ -5,8 +5,8 @@ $scriptPath = Join-Path $PSScriptRoot 'reminder.ps1'
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 4)
 $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited
 
-# Separate tasks let the evening reminder run even if the afternoon card is still open.
-foreach ($at in '16:30', '20:30') {
+# Each reminder can run even if the previous card is still open.
+foreach ($at in '16:30', '19:30', '20:30') {
     $name = 'WorkNotes-Progress-' + $at.Replace(':', '')
     $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
     if ($task) {
