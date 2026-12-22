@@ -33,6 +33,10 @@ if (Test-Path $dataFile) {
     try {
         $raw = Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         foreach ($p in $raw.PSObject.Properties) {
+            if ($p.Name -eq '_files') {
+                $global:notes[$p.Name] = @($p.Value)
+                continue
+            }
             if ($p.Name -eq '_carryDate') {
                 $global:notes[$p.Name] = [string]$p.Value
                 continue
@@ -522,6 +526,46 @@ function Format-UpdateTimestamp([string]$timestamp) {
     return $timestamp
 }
 
+function New-UpdateHistoryText([string]$text) {
+    $box = [Windows.Controls.TextBox]::new()
+    $box.IsReadOnly = $true
+    $box.Background = 'Transparent'
+    $box.BorderThickness = 0
+    $box.Padding = 0
+    $box.TextWrapping = 'Wrap'
+    $box.Text = $text
+    return $box
+}
+
+$onCopyText = {
+    param($sender, $e)
+    try {
+        [Windows.Clipboard]::SetText($sender.Tag)
+    } catch {
+        [void][Windows.MessageBox]::Show($window, '无法写入剪贴板，请稍后再试。', '工作便签')
+    }
+}
+
+. (Join-Path $scriptDir 'work-files.ps1')
+
+function Add-UpdateCopyMenu($control, [string]$text) {
+    $menu = [Windows.Controls.ContextMenu]::new()
+    if ($control -is [Windows.Controls.TextBox]) {
+        $selection = [Windows.Controls.MenuItem]::new()
+        $selection.Header = '复制选中文字'
+        $selection.Command = [Windows.Input.ApplicationCommands]::Copy
+        $selection.CommandTarget = $control
+        [void]$menu.Items.Add($selection)
+    }
+
+    $copy = [Windows.Controls.MenuItem]::new()
+    $copy.Header = '复制完整进展'
+    $copy.Tag = $text
+    $copy.Add_Click($onCopyText)
+    [void]$menu.Items.Add($copy)
+    $control.ContextMenu = $menu
+}
+
 function Add-UpdateDetails($block, $item, $indent, $archived) {
     if ($item.updates.Count) {
         $last = $item.updates[-1]
@@ -533,6 +577,8 @@ function Add-UpdateDetails($block, $item, $indent, $archived) {
         $preview.DataContext = Format-UpdateTimestamp $last.at
         $preview.Content = $last.text -replace '\s+', ' '
         $preview.ToolTip = $last.at + [Environment]::NewLine + $last.text
+        Add-UpdateCopyMenu $preview $last.text
+        Add-ProgressFileActions $preview $last.text $null
         $preview.Tag = $item
         $preview.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
         [void]$block.Children.Add($preview)
@@ -584,16 +630,25 @@ function New-UpdateEditor($item, $archived) {
     $history = $editor.FindName('History')
     for ($n = $item.updates.Count - 1; $n -ge 0; $n--) {
         $update = $item.updates[$n]
-        $stamp = New-StyledText (Format-UpdateTimestamp $update.at) $false
+        $stamp = New-UpdateHistoryText (Format-UpdateTimestamp $update.at)
         $stamp.ToolTip = $update.at
         $stamp.Margin = '0,8,0,2'
         $stamp.Foreground = '#766F63'
         $stamp.FontSize = 11
-        $body = New-StyledText $update.text $false
+        $body = New-UpdateHistoryText $update.text
+        Add-UpdateCopyMenu $body $update.text
         $body.Margin = '0,0,0,3'
         [void]$history.Children.Add($stamp)
         [void]$history.Children.Add($body)
+        Add-ProgressFileActions $body $update.text $history
     }
+    $editor.Add_PreviewKeyDown({
+        param($sender, $e)
+        if ($e.Key -eq 'Escape') {
+            $e.Handled = $true
+            Toggle-Updates $sender.Tag
+        }
+    })
     $close = $editor.FindName('Close')
     $close.Tag = $item
     $close.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
@@ -622,9 +677,6 @@ function New-UpdateEditor($item, $archived) {
         if ($e.Key -eq 'Return' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
             $e.Handled = $true
             Save-Update $sender.Tag
-        } elseif ($e.Key -eq 'Escape') {
-            $e.Handled = $true
-            Toggle-Updates $sender.Tag.Tag
         }
     })
     return $editor
