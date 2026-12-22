@@ -15,9 +15,9 @@ if (-not $firstInstance) {
     return
 }
 
+$TodoKey = '_todo'
 $OngoingKey = '_ongoing'
 $script:hideDailyDone = $false
-$script:hideOngoingDone = $false
 
 # ================= 数据读写 =================
 function Copy-Updates($source) {
@@ -143,6 +143,15 @@ function Move-UpdateDraft($source, $target) {
     if ($script:editingItem -eq $source) { $script:editingItem = $target }
 }
 
+function Get-CarryCount($info) {
+    if (-not $info) { return 0 }
+    if ($null -ne $info.times) { return [int]$info.times }
+    # Records from before To Do always carried on consecutive days.
+    $origin = [datetime]::ParseExact($info.origin, 'yyyy-MM-dd', $null)
+    $from = [datetime]::ParseExact($info.from, 'yyyy-MM-dd', $null)
+    return ($from - $origin).Days + 1
+}
+
 function Invoke-DailyCarry([string]$today) {
     $last = $global:notes['_carryDate']
     if ($last -and $last -ge $today) { return }
@@ -178,7 +187,9 @@ function Invoke-DailyCarry([string]$today) {
             $source[$i] = $past
 
             $copy = Copy-DailyTask $item -KeepSubtaskState
-            $copy.carry = [pscustomobject]@{ origin = $origin; from = $from; to = '' }
+            $copy.carry = [pscustomobject]@{
+                origin = $origin; from = $from; to = ''; times = (Get-CarryCount $item.carry) + 1
+            }
             [void]$target.Add($copy)
             [void]$moves.Add(@{ Source = $item; Target = $copy })
         }
@@ -204,11 +215,14 @@ function Get-CarryLabel($task, [string]$day, [string]$today) {
     if ($info.to) {
         $next = $date.AddDays(1).ToString('M月d日')
         $label = "当日未完成 · 已转至 $next"
-        if ($info.from) { $label += " · 始于 $origin" }
+        if ($info.origin -ne $day) { $label += " · 始于 $origin" }
         return $label
     }
-    $source = if ($day -eq $today) { '昨日转入' } else { '前一日转入' }
-    return "$source · 始于 $origin · 已顺延 $(($date - $start).Days) 次"
+    $source = ''
+    if ($info.from) {
+        $source = if ($day -eq $today) { '昨日转入 · ' } else { '前一日转入 · ' }
+    }
+    return "$($source)始于 $origin · 已顺延 $(Get-CarryCount $info) 次"
 }
 
 $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
@@ -294,6 +308,35 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                 </TextBox>
             </DockPanel>
         </DataTemplate>
+        <DataTemplate x:Key="UndatedList">
+            <Grid Margin="0,10,0,0" Background="#FFF8DC">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="Intro" Grid.Row="0" Margin="2,0,0,8" Foreground="#75692F"
+                           FontWeight="Normal" TextWrapping="Wrap"/>
+                <Grid Grid.Row="1" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="InputBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" BorderBrush="#D9C97A"/>
+                    <Button x:Name="AddBtn" Grid.Column="1" Content="添加" Width="56" Height="30" Margin="6,0,0,0" Background="#FFD966" BorderBrush="#D9C97A"/>
+                </Grid>
+                <Border Grid.Row="2" Background="White" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Padding="8">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="TaskList"/>
+                    </ScrollViewer>
+                </Border>
+                <DockPanel Grid.Row="3" Margin="0,8,0,0">
+                    <Button x:Name="HideDone" Content="隐藏已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
+                    <TextBlock x:Name="CountText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#8A7D3A"/>
+                </DockPanel>
+            </Grid>
+        </DataTemplate>
     </Window.Resources>
     <Grid Margin="12">
         <TabControl x:Name="Tabs" BorderThickness="0" Background="#FFF8DC">
@@ -334,36 +377,14 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                     </DockPanel>
                 </Grid>
             </TabItem>
-            <TabItem Header="持续任务" FontWeight="Bold">
-                <Grid Margin="0,10,0,0" Background="#FFF8DC">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Margin="2,0,0,8" Foreground="#8A7D3A" TextWrapping="Wrap"
-                        Text="放需要多天推进的事。用「子」拆成子任务，每天挑几件用「今」排进当天清单。"/>
-                    <Grid Grid.Row="1" Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="OInputBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" BorderBrush="#D9C97A"/>
-                        <Button x:Name="OAddBtn" Grid.Column="1" Content="添加" Width="56" Height="30" Margin="6,0,0,0" Background="#FFD966" BorderBrush="#D9C97A"/>
-                    </Grid>
-                    <Border Grid.Row="2" Background="White" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Padding="8">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="OTaskList"/>
-                        </ScrollViewer>
-                    </Border>
-                    <DockPanel Grid.Row="3" Margin="0,8,0,0">
-                        <Button x:Name="OHideDone" Content="隐藏已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
-                        <TextBlock x:Name="OCountText" VerticalAlignment="Center" Foreground="#8A7D3A"/>
-                    </DockPanel>
-                </Grid>
-            </TabItem>
+            <TabItem x:Name="TodoTab" Header="To Do" FontWeight="Bold"/>
+            <TabItem x:Name="OngoingTab" Header="持续任务" FontWeight="Bold"/>
         </TabControl>
+        <Border x:Name="TransferNotice" Visibility="Collapsed" IsHitTestVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,41"
+                Background="#EB494330" CornerRadius="8" Padding="12,6">
+            <TextBlock Foreground="White"/>
+        </Border>
     </Grid>
 </Window>
 "@
@@ -381,11 +402,26 @@ $TaskList   = $window.FindName('TaskList')
 $HideDone  = $window.FindName('HideDone')
 $CountText  = $window.FindName('CountText')
 $CarryWarning = $window.FindName('CarryWarning')
-$OInputBox  = $window.FindName('OInputBox')
-$OAddBtn    = $window.FindName('OAddBtn')
-$OTaskList  = $window.FindName('OTaskList')
-$OHideDone = $window.FindName('OHideDone')
-$OCountText = $window.FindName('OCountText')
+
+function New-UndatedPage($tabName, $key, $intro) {
+    $tab = $window.FindName($tabName)
+    $view = $window.Resources['UndatedList'].LoadContent()
+    $tab.Content = $view
+    $view.FindName('Intro').Text = $intro
+    return @{
+        Key = $key
+        InputBox = $view.FindName('InputBox')
+        AddButton = $view.FindName('AddBtn')
+        Panel = $view.FindName('TaskList')
+        HideButton = $view.FindName('HideDone')
+        CountText = $view.FindName('CountText')
+        HideDone = $false
+    }
+}
+
+$TodoPage = New-UndatedPage 'TodoTab' $TodoKey '待定的事放这里。点「转」移到今天或持续任务。'
+$OngoingPage = New-UndatedPage 'OngoingTab' $OngoingKey '多天推进的事放这里。点「转」可移动或复制到今天。'
+$UndatedPages = @($TodoPage, $OngoingPage)
 
 # ================= 小控件工厂 =================
 function New-SmallButton($label, $tip) {
@@ -422,8 +458,7 @@ $onTaskToggle = {
     $task.done = $v
     foreach ($sub in $task.subs) { $sub.done = $v }
     Save-Notes
-    Render-Daily
-    Render-Ongoing
+    Render-AllTasks
 }
 
 $onSubToggle = {
@@ -434,8 +469,7 @@ $onSubToggle = {
     foreach ($x in $tag.Task.subs) { if (-not $x.done) { $all = $false; break } }
     if ($tag.Task.subs.Count -gt 0) { $tag.Task.done = $all }
     Save-Notes
-    Render-Daily
-    Render-Ongoing
+    Render-AllTasks
 }
 
 $onDeleteTask = {
@@ -443,16 +477,14 @@ $onDeleteTask = {
     $l = Get-List $s.Tag.Key
     $l.Remove($s.Tag.Task)
     Save-Notes
-    Render-Daily
-    Render-Ongoing
+    Render-AllTasks
 }
 
 $onDeleteSub = {
     param($s, $e)
     $s.Tag.Task.subs.Remove($s.Tag.Sub)
     Save-Notes
-    Render-Daily
-    Render-Ongoing
+    Render-AllTasks
 }
 
 $onAddSub = {
@@ -462,8 +494,7 @@ $onAddSub = {
     if ($text) {
         [void]$task.subs.Add([pscustomobject]@{ text = $text; done = $false; updates = (Copy-Updates $null) })
         Save-Notes
-        Render-Daily
-        Render-Ongoing
+        Render-AllTasks
     }
 }
 
@@ -474,8 +505,7 @@ $onEditTask = {
     if ($text) {
         $task.text = $text
         Save-Notes
-        Render-Daily
-        Render-Ongoing
+        Render-AllTasks
     }
 }
 
@@ -486,31 +516,90 @@ $onEditSub = {
     if ($text) {
         $tag.Sub.text = $text
         Save-Notes
-        Render-Daily
-        Render-Ongoing
+        Render-AllTasks
     }
 }
 
-$onToOngoing = {
-    param($s, $e)
-    $tag = $s.Tag
-    $l = Get-List $tag.Key
-    $l.Remove($tag.Task)
-    $tag.Task.created = $tag.Key
-    [void](Get-List $OngoingKey).Add($tag.Task)
-    Save-Notes
-    Render-Daily
-    Render-Ongoing
+# ================= 任务流转 =================
+$notice = $window.FindName('TransferNotice')
+$noticeTimer = [Windows.Threading.DispatcherTimer]::new()
+$noticeTimer.Interval = [TimeSpan]::FromSeconds(2)
+$noticeTimer.Add_Tick({ $noticeTimer.Stop(); $notice.Visibility = 'Collapsed' })
+
+function Invoke-TaskTransfer($tag, $destination, $label) {
+    $task = $tag.Task
+    $key = $tag.Key
+    if ($task.carry.to -or -not $global:notes[$key].Contains($task)) { return }
+
+    $today = [datetime]::Today
+    $to = if ($destination -in 'today','copyToday') { $today.ToString('yyyy-MM-dd') } else { $destination }
+    if ($to -eq $key) { return }
+    $copy = $destination -eq 'copyToday'
+
+    # Change neither live list until both sides have been saved together.
+    $pending = $global:notes.Clone()
+    $target = [Collections.ArrayList]::new()
+    if ($pending.ContainsKey($to)) { $target.AddRange($pending[$to]) }
+    if ($copy) {
+        $item = Copy-DailyTask $task
+    } else {
+        $pending[$key] = $pending[$key].Clone()
+        $pending[$key].Remove($task)
+        # Keep the same subtask and progress objects, including subtask drafts.
+        $item = $task.PSObject.Copy()
+        if (-not $item.created -and $key -notin $TodoKey,$OngoingKey) { $item.created = $key }
+        if ($destination -eq 'today' -and $item.carry -and $item.carry.from -ne $today.AddDays(-1).ToString('yyyy-MM-dd')) {
+            # Time spent outside the calendar does not count as daily rollovers.
+            $item.carry = [pscustomobject]@{
+                origin = $task.carry.origin; from = ''; to = ''; times = Get-CarryCount $task.carry
+            }
+        }
+    }
+    [void]$target.Add($item)
+    $pending[$to] = $target
+    try {
+        Save-Notes -Data $pending
+    } catch {
+        [void][Windows.MessageBox]::Show($window, "操作未保存，原任务已保留。$($_.Exception.Message)", '工作便签')
+        return
+    }
+    $global:notes = $pending
+    if (-not $copy) { Move-UpdateDraft $task $item }
+    if ($destination -in 'today','copyToday') { $script:currentDate = $to }
+    Render-AllTasks
+    $notice.Child.Text = "已$label"
+    $notice.Visibility = 'Visible'
+    $noticeTimer.Stop()
+    $noticeTimer.Start()
 }
 
-$onToToday = {
-    param($s, $e)
-    $tag = $s.Tag
-    $copy = Copy-DailyTask $tag.Task
-    [void](Get-List (Get-Date -Format 'yyyy-MM-dd')).Add($copy)
-    Save-Notes
-    Render-Daily
-    Render-Ongoing
+function New-TransferButton($tag) {
+    $button = New-SmallButton '转' '移动任务，保留子任务和进展'
+    $menu = [Windows.Controls.ContextMenu]::new()
+    $choices = [ordered]@{}
+    if ($tag.Key -in $TodoKey,$OngoingKey) { $choices['移到今天'] = 'today' }
+    if ($tag.Key -ne $TodoKey) { $choices['移到 To Do'] = $TodoKey }
+    if ($tag.Key -ne $OngoingKey) { $choices['移到持续任务'] = $OngoingKey }
+    if ($tag.Key -eq $OngoingKey) { $choices['复制到今天'] = 'copyToday' }
+    foreach ($choice in $choices.GetEnumerator()) {
+        if ($choice.Value -eq 'copyToday') { [void]$menu.Items.Add([Windows.Controls.Separator]::new()) }
+        $action = [Windows.Controls.MenuItem]::new()
+        $action.Header = $choice.Key
+        $action.Tag = @{ Source = $tag; Destination = $choice.Value }
+        $action.Add_Click({
+            param($sender, $e)
+            Invoke-TaskTransfer $sender.Tag.Source $sender.Tag.Destination $sender.Header
+        })
+        [void]$menu.Items.Add($action)
+    }
+    $button.ContextMenu = $menu
+    $button.Add_Click({
+        param($sender, $e)
+        $sender.ContextMenu.PlacementTarget = $sender
+        $sender.ContextMenu.Placement = 'Bottom'
+        $sender.ContextMenu.IsOpen = $true
+    })
+    return $button
 }
 
 # ================= 逐项进展 =================
@@ -626,8 +715,7 @@ function Toggle-Updates($item) {
     } else {
         $script:editingItem = $item
     }
-    Render-Daily
-    Render-Ongoing
+    Render-AllTasks
 }
 
 function New-UpdateEditor($item, $archived) {
@@ -726,12 +814,11 @@ function Save-Update($editor) {
     }
     $script:updateDrafts.Remove($editor.Tag)
     $script:editingItem = $null
-    Render-Daily
-    Render-Ongoing
+    Render-AllTasks
 }
 
 # ================= 渲染 =================
-function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
+function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone) {
     $panel.Children.Clear()
     $list = Get-List $listKey
     if ($list.Count -eq 0) {
@@ -761,7 +848,7 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
 
     foreach ($task in $visibleTasks) {
         $tag = @{ Task = $task; Key = $listKey }
-        $archived = -not $isOngoing -and [bool]$task.carry.to
+        $archived = -not $isUndated -and [bool]$task.carry.to
         $block = New-Object System.Windows.Controls.StackPanel
 
         $row = New-Object System.Windows.Controls.DockPanel
@@ -774,14 +861,7 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
         [void]$row.Children.Add($del)
 
         if (-not $archived) {
-            if ($isOngoing) {
-                $move = New-SmallButton '今' '复制到今天的清单'
-                $move.Add_Click($onToToday)
-            } else {
-                $move = New-SmallButton '续' '移到持续任务（多天推进的事）'
-                $move.Add_Click($onToOngoing)
-            }
-            $move.Tag = $tag
+            $move = New-TransferButton $tag
             [System.Windows.Controls.DockPanel]::SetDock($move, 'Right')
             [void]$row.Children.Add($move)
 
@@ -824,7 +904,7 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
         [void]$row.Children.Add($cb)
 
         [void]$block.Children.Add($row)
-        if (-not $isOngoing -and $task.carry) {
+        if (-not $isUndated -and $task.carry) {
             $note = [Windows.Controls.TextBlock]::new()
             $note.Text = Get-CarryLabel $task $listKey $script:calendarDay
             $note.Margin = '20,0,0,3'
@@ -907,32 +987,19 @@ function Update-Count {
     $CountText.Text = $text
 }
 
-function Update-OCount {
-    $list = Get-List $OngoingKey
-    $done = @($list | Where-Object { $_.done }).Count
-    $text = "共 $($list.Count) 项 · 已完成 $done"
-    if ($script:hideOngoingDone) {
-        $hidden = Get-HiddenTaskCount $list
-        $text += " · 隐藏 $hidden"
+function Set-HideButton($button, $hideDone) {
+    if ($hideDone) {
+        $button.Content = '显示已完成'
+        $button.ToolTip = '重新显示已完成的任务，可取消勾选继续处理'
+    } else {
+        $button.Content = '隐藏已完成'
+        $button.ToolTip = '暂时隐藏已划掉的任务，不会删除'
     }
-    $OCountText.Text = $text
 }
 
 function Update-HideButtons {
-    if ($script:hideDailyDone) {
-        $HideDone.Content = '显示已完成'
-        $HideDone.ToolTip = '重新显示已完成的任务，可取消勾选继续处理'
-    } else {
-        $HideDone.Content = '隐藏已完成'
-        $HideDone.ToolTip = '暂时隐藏已划掉的任务，不会删除'
-    }
-    if ($script:hideOngoingDone) {
-        $OHideDone.Content = '显示已完成'
-        $OHideDone.ToolTip = '重新显示已完成的任务，可取消勾选继续处理'
-    } else {
-        $OHideDone.Content = '隐藏已完成'
-        $OHideDone.ToolTip = '暂时隐藏已划掉的任务，不会删除'
-    }
+    Set-HideButton $HideDone $script:hideDailyDone
+    foreach ($page in $UndatedPages) { Set-HideButton $page.HideButton $page.HideDone }
 }
 
 function Render-Daily {
@@ -946,9 +1013,18 @@ function Render-Daily {
     Update-Count
 }
 
-function Render-Ongoing {
-    Render-TaskList $OTaskList $OngoingKey $true '还没有持续任务，在上方输入后按回车添加' $script:hideOngoingDone
-    Update-OCount
+function Render-Undated($page) {
+    Render-TaskList $page.Panel $page.Key $true '还没有事项，在上方输入后按回车添加' $page.HideDone
+    $list = Get-List $page.Key
+    $done = Get-HiddenTaskCount $list
+    $text = "共 $($list.Count) 项 · 已完成 $done"
+    if ($page.HideDone) { $text += " · 隐藏 $done" }
+    $page.CountText.Text = $text
+}
+
+function Render-AllTasks {
+    Render-Daily
+    foreach ($page in $UndatedPages) { Render-Undated $page }
 }
 
 # ================= 输入对话框 =================
@@ -1030,20 +1106,34 @@ function Add-Task {
     [void]$InputBox.Focus()
 }
 
-function Add-OngoingTask {
-    $text = $OInputBox.Text.Trim()
-    if ($text -eq '') { return }
-    [void](Get-List $OngoingKey).Add((New-TaskObj $text (Get-Date -Format 'yyyy-MM-dd')))
+function Add-UndatedTask($page) {
+    $text = $page.InputBox.Text.Trim()
+    if (-not $text) { return }
+    [void](Get-List $page.Key).Add((New-TaskObj $text (Get-Date -Format 'yyyy-MM-dd')))
     Save-Notes
-    $OInputBox.Text = ''
-    Render-Ongoing
-    [void]$OInputBox.Focus()
+    $page.InputBox.Clear()
+    Render-Undated $page
+    [void]$page.InputBox.Focus()
 }
 
 $AddBtn.Add_Click({ Add-Task })
 $InputBox.Add_KeyDown({ if ($_.Key -eq 'Return') { Add-Task } })
-$OAddBtn.Add_Click({ Add-OngoingTask })
-$OInputBox.Add_KeyDown({ if ($_.Key -eq 'Return') { Add-OngoingTask } })
+foreach ($page in $UndatedPages) {
+    $page.AddButton.Tag = $page
+    $page.AddButton.Add_Click({ param($sender, $e) Add-UndatedTask $sender.Tag })
+    $page.InputBox.Tag = $page
+    $page.InputBox.Add_KeyDown({
+        param($sender, $e)
+        if ($e.Key -eq 'Return') { Add-UndatedTask $sender.Tag }
+    })
+    $page.HideButton.Tag = $page
+    $page.HideButton.Add_Click({
+        param($sender, $e)
+        $sender.Tag.HideDone = -not $sender.Tag.HideDone
+        Update-HideButtons
+        Render-Undated $sender.Tag
+    })
+}
 $PrevDay.Add_Click({
     $d = [datetime]::ParseExact($script:currentDate, 'yyyy-MM-dd', $null)
     $script:currentDate = $d.AddDays(-1).ToString('yyyy-MM-dd')
@@ -1062,11 +1152,6 @@ $HideDone.Add_Click({
     $script:hideDailyDone = -not $script:hideDailyDone
     Update-HideButtons
     Render-Daily
-})
-$OHideDone.Add_Click({
-    $script:hideOngoingDone = -not $script:hideOngoingDone
-    Update-HideButtons
-    Render-Ongoing
 })
 
 function Open-Today {
@@ -1107,7 +1192,7 @@ $signalTimer.Add_Tick({
     Sync-Calendar ([datetime]::Today.ToString('yyyy-MM-dd'))
     if ($showToday.WaitOne(0)) { Open-Today }
 })
-$window.Add_Closed({ $signalTimer.Stop(); $showToday.Dispose() })
+$window.Add_Closed({ $signalTimer.Stop(); $noticeTimer.Stop(); $showToday.Dispose() })
 $signalTimer.Start()
 
 $workArea = [System.Windows.SystemParameters]::WorkArea
@@ -1116,6 +1201,6 @@ $window.Top = $workArea.Bottom - $window.Height - 24
 
 Update-HideButtons
 Sync-Calendar $script:currentDate
-Render-Ongoing
+foreach ($page in $UndatedPages) { Render-Undated $page }
 [void]$InputBox.Focus()
 [void]$window.ShowDialog()
