@@ -33,7 +33,7 @@ if (Test-Path $dataFile) {
     try {
         $raw = Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         foreach ($p in $raw.PSObject.Properties) {
-            if ($p.Name -eq '_files') {
+            if ($p.Name -in '_files','_fileDomains') {
                 $global:notes[$p.Name] = @($p.Value)
                 continue
             }
