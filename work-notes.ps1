@@ -1,15 +1,33 @@
 ﻿Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
-Add-Type -AssemblyName System.Windows.Forms
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dataFile = Join-Path $scriptDir 'work-notes-data.json'
+# A second launch (including the reminder) returns the existing window to today.
+$instanceName = 'Local\WorkNotesToday-' + [Convert]::ToBase64String(
+    [Text.Encoding]::UTF8.GetBytes($scriptDir.ToLowerInvariant())).Replace('/', '_')
+$firstInstance = $false
+$showToday = [Threading.EventWaitHandle]::new($false, 'AutoReset', $instanceName, [ref]$firstInstance)
+if (-not $firstInstance) {
+    [void]$showToday.Set()
+    $showToday.Dispose()
+    return
+}
+
 $OngoingKey = '_ongoing'
 $script:hideDailyDone = $false
 $script:hideOngoingDone = $false
 
 # ================= 数据读写 =================
+function Copy-Updates($source) {
+    $updates = New-Object System.Collections.ArrayList
+    foreach ($u in $source.updates) {
+        [void]$updates.Add([pscustomobject]@{ at = [string]$u.at; text = [string]$u.text })
+    }
+    Write-Output -NoEnumerate $updates
+}
+
 $global:notes = @{}
 if (Test-Path $dataFile) {
     try {
@@ -20,7 +38,7 @@ if (Test-Path $dataFile) {
                 $subs = New-Object System.Collections.ArrayList
                 if ($null -ne $item.subs) {
                     foreach ($s in @($item.subs)) {
-                        [void]$subs.Add([pscustomobject]@{ text = [string]$s.text; done = [bool]$s.done })
+                        [void]$subs.Add([pscustomobject]@{ text = [string]$s.text; done = [bool]$s.done; updates = Copy-Updates $s })
                     }
                 }
                 [void]$list.Add([pscustomobject]@{
@@ -28,31 +46,27 @@ if (Test-Path $dataFile) {
                     done    = [bool]$item.done
                     created = [string]$item.created
                     subs    = $subs
+                    updates = Copy-Updates $item
                 })
             }
             $global:notes[$p.Name] = $list
         }
-    } catch {}
+    } catch {
+        $showToday.Dispose()
+        [void][Windows.MessageBox]::Show("无法读取便签，已停止加载以保护原文件。请检查 $dataFile", '工作便签')
+        return
+    }
 }
 
 function Save-Notes {
-    $obj = [ordered]@{}
-    foreach ($k in $global:notes.Keys) {
-        $arr = @()
-        foreach ($i in $global:notes[$k]) {
-            $subsArr = @()
-            foreach ($s in $i.subs) { $subsArr += [pscustomobject]@{ text = $s.text; done = [bool]$s.done } }
-            $arr += [pscustomobject]@{
-                text    = $i.text
-                done    = [bool]$i.done
-                created = [string]$i.created
-                subs    = $subsArr
-            }
-        }
-        $obj[$k] = $arr
+    $json = ConvertTo-Json -InputObject $global:notes -Depth 12
+    $tempFile = "$dataFile.tmp"
+    [IO.File]::WriteAllText($tempFile, $json, [Text.UTF8Encoding]::new($false))
+    if ([IO.File]::Exists($dataFile)) {
+        [IO.File]::Replace($tempFile, $dataFile, "$dataFile.bak")
+    } else {
+        [IO.File]::Move($tempFile, $dataFile)
     }
-    $json = ConvertTo-Json $obj -Depth 6
-    [System.IO.File]::WriteAllText($dataFile, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 function Get-List($key) {
@@ -68,6 +82,7 @@ function New-TaskObj($text, $created) {
         done    = $false
         created = $created
         subs    = (New-Object System.Collections.ArrayList)
+        updates = (New-Object System.Collections.ArrayList)
     }
 }
 
@@ -105,8 +120,61 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
         Title="工作便签" Width="420" Height="580" Topmost="True"
         WindowStartupLocation="Manual" ResizeMode="CanResizeWithGrip"
         Background="#FFF8DC" FontFamily="Microsoft YaHei" FontSize="13">
+    <Window.Resources>
+        <ControlTemplate x:Key="UpdateBubble" TargetType="Button">
+            <Border x:Name="Surface" Background="Transparent" BorderBrush="Transparent"
+                    BorderThickness="1" CornerRadius="8" Padding="5,2">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Viewbox Width="17" Height="17">
+                        <Canvas Width="24" Height="24">
+                            <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.75"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M9,4 H15 C19,4 21,6.2 21,9.7 V12.5 C21,16 19,18 15.2,18 H11
+                                        L5.6,21 L6.2,17.1 C4,16.3 3,14.6 3,12.5 V9.7 C3,6.1 5,4 9,4 Z
+                                        M8,9 H16 M8,13 H13"/>
+                        </Canvas>
+                    </Viewbox>
+                    <ContentPresenter x:Name="Count" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="HasContent" Value="False">
+                    <Setter Property="Foreground" Value="#625E55"/>
+                </Trigger>
+                <Trigger Property="HasContent" Value="True">
+                    <Setter TargetName="Count" Property="Margin" Value="4,0,0,0"/>
+                    <Setter TargetName="Surface" Property="Background" Value="#F0F4FF"/>
+                    <Setter Property="Foreground" Value="#405FA2"/>
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Surface" Property="BorderBrush" Value="#405FA2"/>
+                    <Setter Property="Foreground" Value="#405FA2"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Surface" Property="BorderBrush" Value="#405FA2"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="Surface" Property="Background" Value="#DFE8FF"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <ControlTemplate x:Key="UpdatePreview" TargetType="Button">
+            <DockPanel Background="Transparent" MinHeight="20">
+                <Border Width="2" Height="14" Background="#A9B9D9" CornerRadius="1"/>
+                <TextBlock Text="{Binding}" Margin="7,0" FontSize="11.5"
+                           Foreground="#766F63" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Summary" Text="{TemplateBinding Content}" FontSize="13"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#625E55"/>
+            </DockPanel>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Summary" Property="Foreground" Value="#405FA2"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+    </Window.Resources>
     <Grid Margin="12">
-        <TabControl BorderThickness="0" Background="#FFF8DC">
+        <TabControl x:Name="Tabs" BorderThickness="0" Background="#FFF8DC">
             <TabItem Header="今日事项" FontWeight="Bold">
                 <Grid Margin="0,10,0,0" Background="#FFF8DC">
                     <Grid.RowDefinitions>
@@ -265,7 +333,7 @@ $onAddSub = {
     $task = $s.Tag.Task
     $text = Show-InputDialog '添加子任务' ('为「' + $task.text + '」添加子任务：')
     if ($text) {
-        [void]$task.subs.Add([pscustomobject]@{ text = $text; done = $false })
+        [void]$task.subs.Add([pscustomobject]@{ text = $text; done = $false; updates = (Copy-Updates $null) })
         Save-Notes
         Render-Daily
         Render-Ongoing
@@ -312,11 +380,155 @@ $onToToday = {
     param($s, $e)
     $tag = $s.Tag
     $copy = New-TaskObj $tag.Task.text ''
+    $copy.updates = Copy-Updates $tag.Task
     foreach ($sub in $tag.Task.subs) {
-        [void]$copy.subs.Add([pscustomobject]@{ text = $sub.text; done = $false })
+        [void]$copy.subs.Add([pscustomobject]@{ text = $sub.text; done = $false; updates = Copy-Updates $sub })
     }
     [void](Get-List (Get-Date -Format 'yyyy-MM-dd')).Add($copy)
     Save-Notes
+    Render-Daily
+    Render-Ongoing
+}
+
+# ================= 逐项进展 =================
+# Keep unsaved drafts in memory only, separate from the JSON records.
+$script:updateDrafts = @{}
+$script:editingItem = $null
+
+function Add-UpdateBubble($row, $item) {
+    $button = [Windows.Controls.Button]::new()
+    $button.Template = $window.Resources['UpdateBubble']
+    $button.Cursor = 'Hand'
+    $button.Margin = '4,0,3,0'
+    $button.VerticalAlignment = 'Top'
+    $button.FontSize = 12
+    $button.Tag = $item
+    $button.ToolTip = '写进展'
+    if ($item.updates.Count) {
+        $button.Content = [string]$item.updates.Count
+        $button.ToolTip = "查看或写进展 · 共 $($item.updates.Count) 条"
+    }
+    [Windows.Automation.AutomationProperties]::SetName($button, "$($item.text)，$($button.ToolTip)")
+    $button.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
+    [Windows.Controls.DockPanel]::SetDock($button, 'Right')
+    [void]$row.Children.Add($button)
+}
+
+function Add-UpdateDetails($block, $item, $indent) {
+    if ($item.updates.Count) {
+        $last = $item.updates[-1]
+        $preview = [Windows.Controls.Button]::new()
+        $preview.Template = $window.Resources['UpdatePreview']
+        $preview.Cursor = 'Hand'
+        $preview.Margin = "$indent,2,0,4"
+        $preview.FontWeight = 'Normal'
+        $preview.DataContext = $last.at -replace '^\d{4}-\d{2}-\d{2} ', ''
+        $preview.Content = $last.text -replace '\s+', ' '
+        $preview.ToolTip = $last.at + [Environment]::NewLine + $last.text
+        $preview.Tag = $item
+        $preview.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
+        [void]$block.Children.Add($preview)
+    }
+    if ($script:editingItem -eq $item) {
+        $editor = New-UpdateEditor $item
+        $editor.Margin = "$indent,5,0,6"
+        [void]$block.Children.Add($editor)
+    }
+}
+
+function Toggle-Updates($item) {
+    if ($script:editingItem -eq $item) {
+        $script:editingItem = $null
+    } else {
+        $script:editingItem = $item
+    }
+    Render-Daily
+    Render-Ongoing
+}
+
+function New-UpdateEditor($item) {
+    [xml]$markup = @'
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Background="#FFF8DC" BorderBrush="#E5D9AD" BorderThickness="1" CornerRadius="9"
+        Padding="10,7" TextElement.FontWeight="Normal">
+    <StackPanel>
+        <DockPanel Margin="0,0,0,6">
+            <Button Name="Close" DockPanel.Dock="Right" Content="×" Width="24" Height="24"
+                    FontSize="17" Background="Transparent" BorderThickness="0" ToolTip="收起进展 (Esc)"/>
+            <TextBlock Name="Heading" VerticalAlignment="Center" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <TextBox Name="Entry" MinLines="2" MaxLines="5" Padding="7,5" AcceptsReturn="True"
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderBrush="#D9C97A"
+                 AutomationProperties.Name="填写进展"/>
+        <DockPanel Margin="0,7,0,0">
+            <Button Name="Save" DockPanel.Dock="Right" Content="保存进展" Padding="10,4"
+                    Background="#FFD966" BorderBrush="#E6C44E" FontWeight="Bold" IsEnabled="False"/>
+            <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="#625E55" Text="Ctrl + Enter"/>
+        </DockPanel>
+        <StackPanel Name="History"/>
+    </StackPanel>
+</Border>
+'@
+    $editor = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($markup))
+    $editor.Tag = $item
+    $editor.FindName('Heading').Text = '写进展 · ' + $item.text
+    $editor.FindName('Heading').ToolTip = $item.text
+    $history = $editor.FindName('History')
+    for ($n = $item.updates.Count - 1; $n -ge 0; $n--) {
+        $update = $item.updates[$n]
+        $stamp = New-StyledText $update.at $false
+        $stamp.Margin = '0,8,0,2'
+        $stamp.Foreground = '#766F63'
+        $stamp.FontSize = 11
+        $body = New-StyledText $update.text $false
+        $body.Margin = '0,0,0,3'
+        [void]$history.Children.Add($stamp)
+        [void]$history.Children.Add($body)
+    }
+    $close = $editor.FindName('Close')
+    $close.Tag = $item
+    $close.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
+    $save = $editor.FindName('Save')
+    $save.Tag = $editor
+    $save.Add_Click({ param($sender, $e) Save-Update $sender.Tag })
+    $entry = $editor.FindName('Entry')
+    $entry.Tag = $editor
+    $entry.Add_TextChanged({
+        param($sender, $e)
+        $panel = $sender.Tag
+        $panel.FindName('Save').IsEnabled = -not [string]::IsNullOrWhiteSpace($sender.Text)
+        $script:updateDrafts[$panel.Tag] = $sender.Text
+    })
+    $entry.Text = [string]$script:updateDrafts[$item]
+    $entry.CaretIndex = $entry.Text.Length
+    $entry.Add_Loaded({ param($sender, $e) [void]$sender.Focus(); $sender.BringIntoView() })
+    $entry.Add_PreviewKeyDown({
+        param($sender, $e)
+        if ($e.Key -eq 'Return' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
+            $e.Handled = $true
+            Save-Update $sender.Tag
+        } elseif ($e.Key -eq 'Escape') {
+            $e.Handled = $true
+            Toggle-Updates $sender.Tag.Tag
+        }
+    })
+    return $editor
+}
+
+function Save-Update($editor) {
+    $text = $editor.FindName('Entry').Text.Trim()
+    if (-not $text) { return }
+    $updates = $editor.Tag.updates
+    [void]$updates.Add([pscustomobject]@{ at = Get-Date -Format 'yyyy-MM-dd HH:mm'; text = $text })
+    try {
+        Save-Notes
+    } catch {
+        $updates.RemoveAt($updates.Count - 1)
+        [void][Windows.MessageBox]::Show($window, "保存失败，请重试。$($_.Exception.Message)", '工作便签')
+        return
+    }
+    $script:updateDrafts.Remove($editor.Tag)
+    $script:editingItem = $null
     Render-Daily
     Render-Ongoing
 }
@@ -355,7 +567,7 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
         $block = New-Object System.Windows.Controls.StackPanel
 
         $row = New-Object System.Windows.Controls.DockPanel
-        $row.Margin = '0,4,0,1'
+        $row.Margin = '0,6,0,3'
 
         $del = New-SmallButton 'x' '删除任务'
         $del.Tag = $tag
@@ -385,6 +597,7 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
         $subBtn.Add_Click($onAddSub)
         [System.Windows.Controls.DockPanel]::SetDock($subBtn, 'Right')
         [void]$row.Children.Add($subBtn)
+        Add-UpdateBubble $row $task
 
         $badge = New-Object System.Windows.Controls.TextBlock
         $badge.Text = Get-ProgressText $task
@@ -396,6 +609,8 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
         [void]$row.Children.Add($badge)
 
         $cb = New-Object System.Windows.Controls.CheckBox
+        $cb.VerticalAlignment = 'Top'
+        $cb.MinHeight = 23
         $cb.VerticalContentAlignment = 'Center'
         $cb.Tag = $tag
         $cb.Content = New-StyledText $task.text ([bool]$task.done)
@@ -405,11 +620,12 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
         [void]$row.Children.Add($cb)
 
         [void]$block.Children.Add($row)
+        Add-UpdateDetails $block $task 20
 
         foreach ($sub in @($task.subs.ToArray())) {
             if ($hideDone -and [bool]$sub.done) { continue }
             $srow = New-Object System.Windows.Controls.DockPanel
-            $srow.Margin = '26,1,0,1'
+            $srow.Margin = '26,3,0,2'
 
             $sedit = New-SmallButton '改' '编辑子任务'
             $sedit.Width = 20
@@ -426,8 +642,11 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
             $sdel.Add_Click($onDeleteSub)
             [System.Windows.Controls.DockPanel]::SetDock($sdel, 'Right')
             [void]$srow.Children.Add($sdel)
+            Add-UpdateBubble $srow $sub
 
             $scb = New-Object System.Windows.Controls.CheckBox
+            $scb.VerticalAlignment = 'Top'
+            $scb.MinHeight = 23
             $scb.VerticalContentAlignment = 'Center'
             $scb.Tag = @{ Task = $task; Sub = $sub; Key = $listKey }
             $scb.Content = New-StyledText $sub.text ([bool]$sub.done)
@@ -437,6 +656,7 @@ function Render-TaskList($panel, $listKey, $isOngoing, $hintText, $hideDone) {
             [void]$srow.Children.Add($scb)
 
             [void]$block.Children.Add($srow)
+            Add-UpdateDetails $block $sub 46
         }
 
         [void]$panel.Children.Add($block)
@@ -622,7 +842,26 @@ $OHideDone.Add_Click({
     Render-Ongoing
 })
 
-$workArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+function Open-Today {
+    $window.FindName('Tabs').SelectedIndex = 0
+    $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
+    $script:hideDailyDone = $false
+    Update-HideButtons
+    Render-Daily
+    if ($window.WindowState -eq 'Minimized') { $window.WindowState = 'Normal' }
+    [void]$window.Activate()
+    [void]$InputBox.Focus()
+}
+
+$signalTimer = [Windows.Threading.DispatcherTimer]::new()
+$signalTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+$signalTimer.Add_Tick({
+    if ($window.OwnedWindows.Count -eq 0 -and $showToday.WaitOne(0)) { Open-Today }
+})
+$window.Add_Closed({ $signalTimer.Stop(); $showToday.Dispose() })
+$signalTimer.Start()
+
+$workArea = [System.Windows.SystemParameters]::WorkArea
 $window.Left = $workArea.Right - $window.Width - 24
 $window.Top = $workArea.Bottom - $window.Height - 24
 

@@ -1,2 +1,5 @@
 work-notes-data.json
 work-notes-data-backup-*.json
+
+work-notes-data.json.tmp
+work-notes-data.json.bak
