@@ -216,7 +216,7 @@ function Render-FileLinks {
     $list = $FileTab.FindName('FileList')
     $list.Children.Clear()
     $FileTab.FindName('ManageDomain').IsEnabled = $FileDomainBox.SelectedItem -in $global:notes['_fileDomains']
-    $FileTab.FindName('FileStatus').Text = '点名称打开，右键可调整领域和类别。'
+    $FileTab.FindName('FileStatus').Text = '点名称打开，右键可修改显示名或调整分类。'
     $domains = if ($FileDomainBox.SelectedIndex -gt 0) { $FileDomainBox.SelectedItem } else { @($global:notes['_fileDomains']) + $Unassigned }
     $kinds = if ($FileKindBox.SelectedIndex -gt 0) { $FileKindBox.SelectedItem } else { $FileKinds }
     foreach ($domain in $domains) {
@@ -240,10 +240,27 @@ function Render-FileLinks {
     $FileTab.FindName('FileCount').Text = "共 $($list.Children.Count) 项"
 }
 
+function Set-FileDisplayName([string]$path, [string]$displayName) {
+    $links = @(foreach ($item in $global:notes['_files']) {
+        if ($item.path -ne $path) { $item; continue }
+        $copy = $item.PSObject.Copy()
+        if ($displayName) {
+            Add-Member -InputObject $copy -NotePropertyName displayName -NotePropertyValue $displayName -Force
+        } else {
+            $copy.PSObject.Properties.Remove('displayName')
+        }
+        $copy
+    })
+    if (Save-FileLinks $links) {
+        $FileTab.FindName('FileStatus').Text = if ($displayName) { '已更新显示名，原文件名不变' } else { '已恢复原名' }
+    }
+}
+
 function New-FileRow($link) {
     $path = $link.path
-    $name = [IO.Path]::GetFileName($path)
-    if (!$name) { $name = $path }
+    $originalName = [IO.Path]::GetFileName($path)
+    if (!$originalName) { $originalName = $path }
+    $name = if ($link.displayName) { $link.displayName } else { $originalName }
     $row = $FileTab.Resources['FileRow'].LoadContent()
     $open = $row.FindName('Open')
     $open.Style = $FileTab.Resources['FileAction']
@@ -259,6 +276,26 @@ function New-FileRow($link) {
     }
 
     $menu = [Windows.Controls.ContextMenu]::new()
+    $rename = [Windows.Controls.MenuItem]::new()
+    $rename.Header = '重命名（仅显示）'
+    $rename.Tag = @{ Path = $path; Name = $name; Original = $originalName }
+    $rename.Add_Click({
+        param($sender, $e)
+        $target = $sender.Tag
+        $value = Show-InputDialog '修改显示名' '仅修改常用文件中的显示名，原文件名不变。' $target.Name
+        if (!$value -or $value -ceq $target.Name) { return }
+        if ($value -ceq $target.Original) { $value = '' }
+        Set-FileDisplayName $target.Path $value
+    })
+    [void]$menu.Items.Add($rename)
+    if ($link.displayName) {
+        $restore = [Windows.Controls.MenuItem]::new()
+        $restore.Header = '恢复原名'
+        $restore.Tag = $path
+        $restore.Add_Click({ param($sender, $e) Set-FileDisplayName $sender.Tag '' })
+        [void]$menu.Items.Add($restore)
+    }
+    [void]$menu.Items.Add([Windows.Controls.Separator]::new())
     Add-GroupMenu $menu $link '移到领域' 'domain' (@($global:notes['_fileDomains']) + $Unassigned)
     Add-GroupMenu $menu $link '资料类别' 'kind' $FileKinds
     [void]$menu.Items.Add([Windows.Controls.Separator]::new())
@@ -332,7 +369,7 @@ function Get-FileDropEffect($e) {
                 <DockPanel>
                     <TextBlock Name="GroupTitle" DockPanel.Dock="Top" Visibility="Collapsed" Margin="4,5,3,4"
                                TextWrapping="Wrap" Foreground="#405FA2" FontSize="12" FontWeight="Bold"/>
-                    <Button Name="More" DockPanel.Dock="Right" Content="•••" Width="34" Height="28" ToolTip="调整分类、复制路径或移出常用"
+                    <Button Name="More" DockPanel.Dock="Right" Content="•••" Width="34" Height="28" ToolTip="修改显示名、调整分类、复制路径或移出常用"
                             AutomationProperties.Name="更多操作" HorizontalContentAlignment="Center"/>
                     <Button Name="Open" HorizontalContentAlignment="Stretch" Padding="5,7">
                         <DockPanel>
