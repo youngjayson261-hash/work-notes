@@ -308,6 +308,69 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                 </TextBox>
             </DockPanel>
         </DataTemplate>
+        <DataTemplate x:Key="BatchView">
+            <Grid Margin="0,10,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="SelectAll" Width="54" Height="28" Content="全选"
+                            Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="只选择当前显示的可移动任务"/>
+                    <Button x:Name="Cancel" Width="54" DockPanel.Dock="Right" Content="取消"
+                            Background="#FFF8DC" BorderBrush="#D9C97A" ToolTip="退出多选 (Esc)"/>
+                    <TextBlock x:Name="SelectionCount" Foreground="#405FA2" TextAlignment="Center"
+                               TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Border Grid.Row="1" Background="White" BorderBrush="#E0D9B0" BorderThickness="1"
+                        CornerRadius="6" Padding="5">
+                    <ListBox x:Name="Rows" BorderThickness="0" SelectionMode="Multiple"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             AutomationProperties.Name="选择要移动的任务">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" Padding="9,8" Margin="0,1" CornerRadius="6"
+                                                    Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                                <DockPanel>
+                                                    <Grid Width="17" Height="17" Margin="0,2,9,0" VerticalAlignment="Top">
+                                                        <Ellipse x:Name="Circle" Stroke="#B5B3A9" StrokeThickness="1.3"/>
+                                                        <Path x:Name="Tick" Visibility="Hidden" Stroke="White" StrokeThickness="1.8"
+                                                              StrokeLineJoin="Round" Data="M4,8 L7.3,11.3 L13,5.8"/>
+                                                    </Grid>
+                                                    <ContentPresenter/>
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="#F6F7FA"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="#EDF2FF"/>
+                                                    <Setter TargetName="Circle" Property="Fill" Value="#405FA2"/>
+                                                    <Setter TargetName="Circle" Property="Stroke" Value="#405FA2"/>
+                                                    <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Row" Property="BorderBrush" Value="#95ABDA"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+                </Border>
+                <UniformGrid x:Name="Actions" Grid.Row="2" Columns="2" Margin="0,9,0,0" Height="33">
+                    <Button Margin="0,0,4,0" Background="#FFD966" BorderBrush="#D9C97A"/>
+                    <Button Margin="4,0,0,0" Background="#FFE9A8" BorderBrush="#D9C97A"/>
+                </UniformGrid>
+            </Grid>
+        </DataTemplate>
         <DataTemplate x:Key="UndatedList">
             <Grid Margin="0,10,0,0" Background="#FFF8DC">
                 <Grid.RowDefinitions>
@@ -322,9 +385,12 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="InputBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" BorderBrush="#D9C97A"/>
                     <Button x:Name="AddBtn" Grid.Column="1" Content="添加" Width="56" Height="30" Margin="6,0,0,0" Background="#FFD966" BorderBrush="#D9C97A"/>
+                    <Button x:Name="MultiBtn" Grid.Column="2" Content="多选" Width="48" Height="30" Margin="6,0,0,0"
+                            Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="一次移动多条任务，保留子任务和进展"/>
                 </Grid>
                 <Border Grid.Row="2" Background="White" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Padding="8">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -358,9 +424,12 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="InputBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" BorderBrush="#D9C97A"/>
                         <Button x:Name="AddBtn" Grid.Column="1" Content="添加" Width="56" Height="30" Margin="6,0,0,0" Background="#FFD966" BorderBrush="#D9C97A"/>
+                        <Button x:Name="MultiBtn" Grid.Column="2" Content="多选" Width="48" Height="30" Margin="6,0,0,0"
+                                Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="一次移动多条任务，保留子任务和进展"/>
                     </Grid>
                     <Border Grid.Row="2" Background="White" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Padding="8">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -412,6 +481,7 @@ function New-UndatedPage($tabName, $key, $intro) {
         Key = $key
         InputBox = $view.FindName('InputBox')
         AddButton = $view.FindName('AddBtn')
+        MultiButton = $view.FindName('MultiBtn')
         Panel = $view.FindName('TaskList')
         HideButton = $view.FindName('HideDone')
         CountText = $view.FindName('CountText')
@@ -526,10 +596,8 @@ $noticeTimer = [Windows.Threading.DispatcherTimer]::new()
 $noticeTimer.Interval = [TimeSpan]::FromSeconds(2)
 $noticeTimer.Add_Tick({ $noticeTimer.Stop(); $notice.Visibility = 'Collapsed' })
 
-function Invoke-TaskTransfer($tag, $destination, $label) {
-    $task = $tag.Task
-    $key = $tag.Key
-    if ($task.carry.to -or -not $global:notes[$key].Contains($task)) { return }
+function Invoke-TaskTransfer($key, [object[]]$tasks, $destination, $label) {
+    if (-not $tasks.Count) { return }
 
     $today = [datetime]::Today
     $to = if ($destination -in 'today','copyToday') { $today.ToString('yyyy-MM-dd') } else { $destination }
@@ -540,22 +608,27 @@ function Invoke-TaskTransfer($tag, $destination, $label) {
     $pending = $global:notes.Clone()
     $target = [Collections.ArrayList]::new()
     if ($pending.ContainsKey($to)) { $target.AddRange($pending[$to]) }
-    if ($copy) {
-        $item = Copy-DailyTask $task
-    } else {
-        $pending[$key] = $pending[$key].Clone()
-        $pending[$key].Remove($task)
-        # Keep the same subtask and progress objects, including subtask drafts.
-        $item = $task.PSObject.Copy()
-        if (-not $item.created -and $key -notin $TodoKey,$OngoingKey) { $item.created = $key }
-        if ($destination -eq 'today' -and $item.carry -and $item.carry.from -ne $today.AddDays(-1).ToString('yyyy-MM-dd')) {
-            # Time spent outside the calendar does not count as daily rollovers.
-            $item.carry = [pscustomobject]@{
-                origin = $task.carry.origin; from = ''; to = ''; times = Get-CarryCount $task.carry
+    $moves = [Collections.ArrayList]::new()
+    if (-not $copy) { $pending[$key] = $pending[$key].Clone() }
+    foreach ($task in $tasks) {
+        if ($task.carry.to -or -not $pending[$key].Contains($task)) { return }
+        if ($copy) {
+            $item = Copy-DailyTask $task
+        } else {
+            $pending[$key].Remove($task)
+            # Keep the same subtask and progress objects, including subtask drafts.
+            $item = $task.PSObject.Copy()
+            if (-not $item.created -and $key -notin $TodoKey,$OngoingKey) { $item.created = $key }
+            if ($destination -eq 'today' -and $item.carry -and $item.carry.from -ne $today.AddDays(-1).ToString('yyyy-MM-dd')) {
+                # Time spent outside the calendar does not count as daily rollovers.
+                $item.carry = [pscustomobject]@{
+                    origin = $task.carry.origin; from = ''; to = ''; times = Get-CarryCount $task.carry
+                }
             }
+            [void]$moves.Add(@{ Source = $task; Target = $item })
         }
+        [void]$target.Add($item)
     }
-    [void]$target.Add($item)
     $pending[$to] = $target
     try {
         Save-Notes -Data $pending
@@ -564,7 +637,11 @@ function Invoke-TaskTransfer($tag, $destination, $label) {
         return
     }
     $global:notes = $pending
-    if (-not $copy) { Move-UpdateDraft $task $item }
+    foreach ($move in $moves) { Move-UpdateDraft $move.Source $move.Target }
+    if ($script:batch) {
+        $label += " · $($tasks.Count) 项"
+        Close-TaskSelection
+    }
     if ($destination -in 'today','copyToday') { $script:currentDate = $to }
     Render-AllTasks
     $notice.Child.Text = "已$label"
@@ -573,13 +650,18 @@ function Invoke-TaskTransfer($tag, $destination, $label) {
     $noticeTimer.Start()
 }
 
+function Get-MoveChoices($key) {
+    $choices = [ordered]@{}
+    if ($key -in $TodoKey,$OngoingKey) { $choices['移到今天'] = 'today' }
+    if ($key -ne $TodoKey) { $choices['移到 To Do'] = $TodoKey }
+    if ($key -ne $OngoingKey) { $choices['移到持续任务'] = $OngoingKey }
+    return $choices
+}
+
 function New-TransferButton($tag) {
     $button = New-SmallButton '转' '移动任务，保留子任务和进展'
     $menu = [Windows.Controls.ContextMenu]::new()
-    $choices = [ordered]@{}
-    if ($tag.Key -in $TodoKey,$OngoingKey) { $choices['移到今天'] = 'today' }
-    if ($tag.Key -ne $TodoKey) { $choices['移到 To Do'] = $TodoKey }
-    if ($tag.Key -ne $OngoingKey) { $choices['移到持续任务'] = $OngoingKey }
+    $choices = Get-MoveChoices $tag.Key
     if ($tag.Key -eq $OngoingKey) { $choices['复制到今天'] = 'copyToday' }
     foreach ($choice in $choices.GetEnumerator()) {
         if ($choice.Value -eq 'copyToday') { [void]$menu.Items.Add([Windows.Controls.Separator]::new()) }
@@ -588,7 +670,8 @@ function New-TransferButton($tag) {
         $action.Tag = @{ Source = $tag; Destination = $choice.Value }
         $action.Add_Click({
             param($sender, $e)
-            Invoke-TaskTransfer $sender.Tag.Source $sender.Tag.Destination $sender.Header
+            $source = $sender.Tag.Source
+            Invoke-TaskTransfer $source.Key $source.Task $sender.Tag.Destination $sender.Header
         })
         [void]$menu.Items.Add($action)
     }
@@ -600,6 +683,106 @@ function New-TransferButton($tag) {
         $sender.ContextMenu.IsOpen = $true
     })
     return $button
+}
+
+# ================= 批量移动 =================
+$script:batch = $null
+$taskTabs = $window.FindName('Tabs')
+
+function Close-TaskSelection {
+    if (-not $script:batch) { return }
+    $state = $script:batch
+    $script:batch = $null
+    $state.Tab.Content = $state.Original
+}
+
+function Update-TaskSelection {
+    $state = $script:batch
+    if (-not $state) { return }
+    $count = $state.Rows.SelectedItems.Count
+    $total = $state.Rows.Items.Count
+    $state.View.FindName('SelectionCount').Text = "$($state.Prefix)已选 $count / $total 项"
+    $state.View.FindName('SelectAll').Content = if ($count -eq $total) { '全不选' } else { '全选' }
+    $state.View.FindName('Actions').IsEnabled = $count -gt 0
+}
+
+function Open-TaskSelection($source) {
+    if ($script:batch -or -not $source.Tasks.Count) { return }
+    $view = $window.Resources['BatchView'].LoadContent()
+    $rows = $view.FindName('Rows')
+    foreach ($task in $source.Tasks) {
+        $row = [Windows.Controls.ListBoxItem]::new()
+        $row.Tag = $task
+        $content = [Windows.Controls.StackPanel]::new()
+        [void]$content.Children.Add((New-StyledText $task.text (Test-TaskFullyDone $task)))
+        $details = @()
+        if ($task.subs.Count) { $details += "子任务 $(Get-ProgressText $task)" }
+        if ($task.updates.Count) { $details += $task.updates[-1].text -replace '\s+', ' ' }
+        if ($details.Count) {
+            $line = [Windows.Controls.TextBlock]::new()
+            $line.Text = $details -join ' · '
+            $line.Margin = '2,3,0,0'
+            $line.Foreground = '#766F63'
+            $line.FontWeight = 'Normal'
+            $line.FontSize = 12
+            $line.TextTrimming = 'CharacterEllipsis'
+            [void]$content.Children.Add($line)
+        }
+        $row.Content = $content
+        [Windows.Automation.AutomationProperties]::SetName($row, $task.text)
+        [void]$rows.Items.Add($row)
+    }
+
+    $index = 0
+    foreach ($choice in (Get-MoveChoices $source.Key).GetEnumerator()) {
+        $button = $view.FindName('Actions').Children[$index++]
+        $button.Content = $choice.Key
+        $button.Tag = $choice.Value
+        $button.Add_Click({
+            param($sender, $e)
+            # Enumerate the displayed rows, preserving source order regardless of click order.
+            $selected = @(foreach ($row in $script:batch.Rows.Items) {
+                if ($row.IsSelected) { $row.Tag }
+            })
+            Invoke-TaskTransfer $script:batch.Key $selected $sender.Tag $sender.Content
+        })
+    }
+    $view.FindName('Cancel').Add_Click({ Close-TaskSelection })
+    $view.FindName('SelectAll').Add_Click({
+        $list = $script:batch.Rows
+        if ($list.SelectedItems.Count -eq $list.Items.Count) { $list.UnselectAll() } else { $list.SelectAll() }
+    })
+    $rows.Add_SelectionChanged({ Update-TaskSelection })
+    $tab = $taskTabs.SelectedItem
+    $prefix = ''
+    if ($source.Key -notin $TodoKey,$OngoingKey) {
+        $day = [datetime]::ParseExact($source.Key, 'yyyy-MM-dd', $null)
+        $prefix = $day.ToString('M月d日') + ' · '
+    }
+    $script:batch = @{
+        Key = $source.Key; Tab = $tab; Original = $tab.Content
+        View = $view; Rows = $rows; Prefix = $prefix
+    }
+    $notice.Visibility = 'Collapsed'
+    Update-TaskSelection
+    $tab.Content = $view
+    [void]$rows.Focus()
+}
+
+$taskTabs.Add_SelectionChanged({
+    param($sender, $e)
+    if ($e.OriginalSource -eq $sender) { Close-TaskSelection }
+})
+$window.Add_PreviewKeyDown({
+    param($sender, $e)
+    if ($script:batch -and $e.Key -eq 'Escape') {
+        $e.Handled = $true
+        Close-TaskSelection
+    }
+})
+$dailyMulti = $window.FindName('MultiBtn')
+foreach ($button in @($dailyMulti, $TodoPage.MultiButton, $OngoingPage.MultiButton)) {
+    $button.Add_Click({ param($sender, $e) Open-TaskSelection $sender.Tag })
 }
 
 # ================= 逐项进展 =================
@@ -818,9 +1001,11 @@ function Save-Update($editor) {
 }
 
 # ================= 渲染 =================
-function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone) {
+function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $multiButton) {
     $panel.Children.Clear()
     $list = Get-List $listKey
+    $multiButton.Tag = $null
+    $multiButton.IsEnabled = $false
     if ($list.Count -eq 0) {
         $hint = New-Object System.Windows.Controls.TextBlock
         $hint.Text = $hintText
@@ -845,6 +1030,10 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone) {
         [void]$panel.Children.Add($hint)
         return
     }
+
+    $movable = @($visibleTasks | Where-Object { -not $_.carry.to })
+    $multiButton.Tag = @{ Key = $listKey; Tasks = $movable }
+    $multiButton.IsEnabled = $movable.Count -gt 0
 
     foreach ($task in $visibleTasks) {
         $tag = @{ Task = $task; Key = $listKey }
@@ -1009,12 +1198,12 @@ function Render-Daily {
     $d = [datetime]::ParseExact($script:currentDate, 'yyyy-MM-dd', $null)
     $weekNames = @('周日','周一','周二','周三','周四','周五','周六')
     $DateText.Text = $script:currentDate + ' ' + $weekNames[[int]$d.DayOfWeek] + $suffix
-    Render-TaskList $TaskList $script:currentDate $false '还没有事项，在上方输入后按回车添加' $script:hideDailyDone
+    Render-TaskList $TaskList $script:currentDate $false '还没有事项，在上方输入后按回车添加' $script:hideDailyDone $dailyMulti
     Update-Count
 }
 
 function Render-Undated($page) {
-    Render-TaskList $page.Panel $page.Key $true '还没有事项，在上方输入后按回车添加' $page.HideDone
+    Render-TaskList $page.Panel $page.Key $true '还没有事项，在上方输入后按回车添加' $page.HideDone $page.MultiButton
     $list = Get-List $page.Key
     $done = Get-HiddenTaskCount $list
     $text = "共 $($list.Count) 项 · 已完成 $done"
@@ -1155,6 +1344,7 @@ $HideDone.Add_Click({
 })
 
 function Open-Today {
+    Close-TaskSelection
     $window.FindName('Tabs').SelectedIndex = 0
     $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
     $script:hideDailyDone = $false
@@ -1170,6 +1360,7 @@ $script:calendarDay = ''
 $script:retryAfter = [datetime]::MinValue
 function Sync-Calendar([string]$today) {
     if ($script:calendarDay -eq $today -or [datetime]::Now -lt $script:retryAfter) { return }
+    if ($script:batch -and $script:batch.Key -notin $TodoKey,$OngoingKey) { Close-TaskSelection }
     try {
         Invoke-DailyCarry $today
         $CarryWarning.Visibility = 'Collapsed'
