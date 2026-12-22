@@ -6,7 +6,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited
 
 # Each reminder can run even if the previous card is still open.
-foreach ($at in '16:30', '19:30', '20:30') {
+foreach ($at in '09:30', '16:30', '19:30', '20:30') {
     $name = 'WorkNotes-Progress-' + $at.Replace(':', '')
     $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
     if ($task) {
@@ -18,7 +18,8 @@ foreach ($at in '16:30', '19:30', '20:30') {
         $arguments = '-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $scriptPath + '" -Scheduled -At ' + $at
         $action = New-ScheduledTaskAction -Execute $ps -Argument $arguments -WorkingDirectory $PSScriptRoot
         $trigger = New-ScheduledTaskTrigger -Daily -At $at
-        $task = Register-ScheduledTask -TaskName $name -Description "工作便签 · 每天 $at 提醒更新今日事项进展" -Action $action -Trigger $trigger -Settings $settings -Principal $principal
+        $description = if ($at -eq '09:30') { '安排今日事项' } else { '更新今日事项进展' }
+        $task = Register-ScheduledTask -TaskName $name -Description "工作便签 · 每天 $at 提醒$description" -Action $action -Trigger $trigger -Settings $settings -Principal $principal
     }
     Get-ScheduledTaskInfo -TaskName $name | Select-Object TaskName,NextRunTime
 }

@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$Scheduled,
-    [ValidateSet('16:30', '19:30', '20:30')]
+    [ValidateSet('09:30', '16:30', '19:30', '20:30')]
     [string]$At = '16:30'
 )
 
@@ -80,6 +80,11 @@ function New-Reminder([string]$time = '16:30') {
 '@
     $card = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout))
     $card.FindName('ReminderTime').Text = "$time   ·   今日事项"
+    if ($time -eq '09:30') {
+        $card.Title = '工作便签 · 早间安排'
+        $card.FindName('Greeting').Text = "林哥，`n开始一天的安排了"
+        $card.FindName('Go').Content = '安排今日事项'
+    }
     $card.FindName('Mascot').Source = [Windows.Media.Imaging.BitmapImage]::new([Uri](Join-Path $root 'pikachu.png'))
     $card.FindName('Go').Add_Click({ param($sender, $e)
         Start-Process -FilePath "$PSHOME\powershell.exe" -WindowStyle Hidden -ArgumentList (
@@ -94,6 +99,7 @@ function Get-ActiveReminderTime([datetime]$now) {
     if ($now.TimeOfDay -ge [TimeSpan]::Parse('20:30')) { return '20:30' }
     if ($now.TimeOfDay -ge [TimeSpan]::Parse('19:30')) { return '19:30' }
     if ($now.TimeOfDay -ge [TimeSpan]::Parse('16:30')) { return '16:30' }
+    if ($now.TimeOfDay -ge [TimeSpan]::Parse('09:30')) { return '09:30' }
 }
 
 # A late wake-up should only show the most recent reminder for today.
