@@ -1,12 +1,24 @@
 ﻿$ErrorActionPreference = 'Stop'
-$name = 'WorkNotes-Progress-1630'
 $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $scriptPath = Join-Path $PSScriptRoot 'reminder.ps1'
-$arguments = '-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $scriptPath + '" -Scheduled'
-$action = New-ScheduledTaskAction -Execute $ps -Argument $arguments -WorkingDirectory $PSScriptRoot
-$trigger = New-ScheduledTaskTrigger -Daily -At '16:30'
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 7)
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 4)
 $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName $name -Description '工作便签 · 每天下午四点半提醒更新今日事项进展' -Action $action -Trigger $trigger -Settings $settings -Principal $principal | Select-Object TaskName,State
-Get-ScheduledTaskInfo -TaskName $name | Select-Object TaskName,NextRunTime | Format-List
+
+# Separate tasks let the evening reminder run even if the afternoon card is still open.
+foreach ($at in '16:30', '20:30') {
+    $name = 'WorkNotes-Progress-' + $at.Replace(':', '')
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
+    if ($task) {
+        # An older installation already has the 16:30 task. Its default time is unchanged.
+        if ($task.Actions.Count -ne 1 -or -not $task.Actions[0].Arguments.Contains('"' + $scriptPath + '"')) {
+            throw "任务 $name 已关联其他程序，请先核对任务计划程序中的路径。"
+        }
+    } else {
+        $arguments = '-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $scriptPath + '" -Scheduled -At ' + $at
+        $action = New-ScheduledTaskAction -Execute $ps -Argument $arguments -WorkingDirectory $PSScriptRoot
+        $trigger = New-ScheduledTaskTrigger -Daily -At $at
+        $task = Register-ScheduledTask -TaskName $name -Description "工作便签 · 每天 $at 提醒更新今日事项进展" -Action $action -Trigger $trigger -Settings $settings -Principal $principal
+    }
+    Get-ScheduledTaskInfo -TaskName $name | Select-Object TaskName,NextRunTime
+}
