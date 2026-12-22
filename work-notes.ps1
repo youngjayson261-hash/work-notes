@@ -258,20 +258,42 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
-        <ControlTemplate x:Key="UpdatePreview" TargetType="Button">
-            <DockPanel Background="Transparent" MinHeight="20">
-                <Border Width="2" Height="14" Background="#A9B9D9" CornerRadius="1"/>
-                <TextBlock Text="{Binding}" Margin="7,0" FontSize="11.5"
-                           Foreground="#766F63" VerticalAlignment="Center"/>
-                <TextBlock x:Name="Summary" Text="{TemplateBinding Content}" FontSize="13"
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#625E55"/>
+        <DataTemplate x:Key="UpdatePreview">
+            <DockPanel MinHeight="20" TextElement.FontWeight="Normal">
+                <Button x:Name="Stamp" Cursor="Hand" VerticalAlignment="Top" Height="20">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <StackPanel Background="Transparent" Orientation="Horizontal">
+                                <Border Width="2" Height="14" Background="#A9B9D9" CornerRadius="1"/>
+                                <TextBlock Text="{TemplateBinding Content}" Margin="7,0" FontSize="11.5"
+                                           Foreground="#766F63" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <TextBox x:Name="Summary" IsReadOnly="True" IsReadOnlyCaretVisible="True" Cursor="IBeam"
+                         TextWrapping="Wrap" FontSize="13" Foreground="#625E55" Background="Transparent"
+                         AutomationProperties.Name="最新进展，可选择复制">
+                    <TextBox.Template>
+                        <ControlTemplate TargetType="TextBox">
+                            <Grid Background="Transparent">
+                                <TextBlock x:Name="Compact" Text="{TemplateBinding Tag}" IsHitTestVisible="False"
+                                           Visibility="Collapsed" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <!-- Keep the real text surface under the pointer, even in the one-line view. -->
+                                <Trigger Property="IsSelectionActive" Value="False">
+                                    <Setter TargetName="Compact" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="PART_ContentHost" Property="MaxHeight" Value="20"/>
+                                    <Setter TargetName="PART_ContentHost" Property="Opacity" Value="0"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </TextBox.Template>
+                </TextBox>
             </DockPanel>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Summary" Property="Foreground" Value="#405FA2"/>
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
+        </DataTemplate>
     </Window.Resources>
     <Grid Margin="12">
         <TabControl x:Name="Tabs" BorderThickness="0" Background="#FFF8DC">
@@ -569,18 +591,26 @@ function Add-UpdateCopyMenu($control, [string]$text) {
 function Add-UpdateDetails($block, $item, $indent, $archived) {
     if ($item.updates.Count) {
         $last = $item.updates[-1]
-        $preview = [Windows.Controls.Button]::new()
-        $preview.Template = $window.Resources['UpdatePreview']
-        $preview.Cursor = 'Hand'
+        $preview = $window.Resources['UpdatePreview'].LoadContent()
         $preview.Margin = "$indent,2,0,4"
-        $preview.FontWeight = 'Normal'
-        $preview.DataContext = Format-UpdateTimestamp $last.at
-        $preview.Content = $last.text -replace '\s+', ' '
-        $preview.ToolTip = $last.at + [Environment]::NewLine + $last.text
-        Add-UpdateCopyMenu $preview $last.text
-        Add-ProgressFileActions $preview $last.text $null
-        $preview.Tag = $item
-        $preview.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
+        $stamp = $preview.FindName('Stamp')
+        $stamp.Content = Format-UpdateTimestamp $last.at
+        $stamp.ToolTip = $last.at + [Environment]::NewLine + '点击查看进展历史'
+        $stamp.Tag = $item
+        $stamp.Add_Click({ param($sender, $e) Toggle-Updates $sender.Tag })
+
+        $summary = $preview.FindName('Summary')
+        $summary.Text = $last.text
+        $summary.Tag = $last.text -replace '\r\n?|\n', ' '
+        $summary.Add_PreviewKeyDown({
+            param($sender, $e)
+            if ($e.Key -eq 'Escape') {
+                $e.Handled = $true
+                [void]$sender.Parent.FindName('Stamp').Focus()
+            }
+        })
+        Add-UpdateCopyMenu $summary $last.text
+        Add-ProgressFileActions $summary $last.text $null
         [void]$block.Children.Add($preview)
     }
     if ($script:editingItem -eq $item) {
