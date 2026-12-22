@@ -196,9 +196,9 @@ function Get-CarryLabel($task, [string]$day, [string]$today) {
     if (-not $info) { return '' }
     $start = [datetime]::ParseExact($info.origin, 'yyyy-MM-dd', $null)
     $date = [datetime]::ParseExact($day, 'yyyy-MM-dd', $null)
-    $origin = if ($start.Year -eq $date.Year) { $start.ToString('MM/dd') } else { $info.origin }
+    $origin = if ($start.Year -eq $date.Year) { $start.ToString('M月d日') } else { $start.ToString('yyyy年M月d日') }
     if ($info.to) {
-        $next = $date.AddDays(1).ToString('MM/dd')
+        $next = $date.AddDays(1).ToString('M月d日')
         $label = "当日未完成 · 已转至 $next"
         if ($info.from) { $label += " · 始于 $origin" }
         return $label
@@ -513,6 +513,15 @@ function Add-UpdateBubble($row, $item, $archived) {
     [void]$row.Children.Add($button)
 }
 
+function Format-UpdateTimestamp([string]$timestamp) {
+    $time = [datetime]::MinValue
+    if ([datetime]::TryParseExact($timestamp, 'yyyy-MM-dd HH:mm',
+        [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$time)) {
+        return $time.ToString('M月d日 HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+    }
+    return $timestamp
+}
+
 function Add-UpdateDetails($block, $item, $indent, $archived) {
     if ($item.updates.Count) {
         $last = $item.updates[-1]
@@ -521,11 +530,7 @@ function Add-UpdateDetails($block, $item, $indent, $archived) {
         $preview.Cursor = 'Hand'
         $preview.Margin = "$indent,2,0,4"
         $preview.FontWeight = 'Normal'
-        $preview.DataContext = if ($last.at.StartsWith("$script:currentDate ")) {
-            $last.at.Substring(11)
-        } else {
-            $last.at -replace '^\d{4}-(\d\d)-(\d\d) ', '$1/$2 '
-        }
+        $preview.DataContext = Format-UpdateTimestamp $last.at
         $preview.Content = $last.text -replace '\s+', ' '
         $preview.ToolTip = $last.at + [Environment]::NewLine + $last.text
         $preview.Tag = $item
@@ -579,7 +584,8 @@ function New-UpdateEditor($item, $archived) {
     $history = $editor.FindName('History')
     for ($n = $item.updates.Count - 1; $n -ge 0; $n--) {
         $update = $item.updates[$n]
-        $stamp = New-StyledText $update.at $false
+        $stamp = New-StyledText (Format-UpdateTimestamp $update.at) $false
+        $stamp.ToolTip = $update.at
         $stamp.Margin = '0,8,0,2'
         $stamp.Foreground = '#766F63'
         $stamp.FontSize = 11
