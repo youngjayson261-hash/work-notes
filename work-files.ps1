@@ -340,7 +340,7 @@ function Get-FileDropEffect($e) {
     <TabItem.Resources>
         <Style x:Key="FileAction" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#405FA2"/>
+            <Setter Property="Foreground" Value="#3269CD"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="4,3"/>
             <Setter Property="FontWeight" Value="Normal"/>
@@ -365,10 +365,10 @@ function Get-FileDropEffect($e) {
             </Setter>
         </Style>
         <DataTemplate x:Key="FileRow">
-            <Border BorderBrush="#F0E8C0" BorderThickness="0,0,0,1" Padding="0,3">
+            <Border BorderBrush="#E6EDF7" BorderThickness="0,0,0,1" Padding="0,3">
                 <DockPanel>
                     <TextBlock Name="GroupTitle" DockPanel.Dock="Top" Visibility="Collapsed" Margin="4,5,3,4"
-                               TextWrapping="Wrap" Foreground="#405FA2" FontSize="12" FontWeight="Bold"/>
+                               TextWrapping="Wrap" Foreground="#3269CD" FontSize="12" FontWeight="Bold"/>
                     <Button Name="More" DockPanel.Dock="Right" Content="•••" Width="34" Height="28" ToolTip="修改显示名、调整分类、复制路径或移出常用"
                             AutomationProperties.Name="更多操作" HorizontalContentAlignment="Center"/>
                     <Button Name="Open" HorizontalContentAlignment="Stretch" Padding="5,7">
@@ -380,8 +380,8 @@ function Get-FileDropEffect($e) {
                                       Fill="#FFE093" Data="M2,8 Q2,6 4,6 H11 L14,10 H26 Q28,10 28,12 V24 Q28,26 26,26 H4 Q2,26 2,24 Z M2,13 H28"/>
                             </Grid>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Name="Title" FontSize="13" FontWeight="Bold" Foreground="#2C3446" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Name="Location" Margin="0,3,0,0" FontSize="11.5" Foreground="#766F63" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Name="Title" FontSize="13" FontWeight="Bold" Foreground="#1D2F4A" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Name="Location" Margin="0,3,0,0" FontSize="11.5" Foreground="#627B9C" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DockPanel>
                     </Button>
@@ -389,7 +389,7 @@ function Get-FileDropEffect($e) {
             </Border>
         </DataTemplate>
     </TabItem.Resources>
-    <Grid Name="FileArea" Margin="0,10,0,0" Background="#FFF8DC" AllowDrop="True">
+    <Grid Name="FileArea" Margin="16,14,16,12" Background="#FFFFFF" AllowDrop="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -405,16 +405,16 @@ function Get-FileDropEffect($e) {
             </Grid.ColumnDefinitions>
             <ComboBox Name="DomainBox" Padding="5,4" VerticalContentAlignment="Center" AutomationProperties.Name="领域"/>
             <ComboBox Grid.Column="1" Name="KindBox" Margin="6,0" Padding="4,4" AutomationProperties.Name="资料类别"/>
-            <Button Grid.Column="2" Name="NewDomain" Content="＋领域" Padding="6,3" Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="新建领域"/>
+            <Button Grid.Column="2" Name="NewDomain" Content="＋领域" Padding="6,3" Background="#EDF4FF" BorderBrush="#CBDCF4" ToolTip="新建领域"/>
             <Button Grid.Column="3" Name="ManageDomain" Content="•••" Margin="4,0,0,0" Padding="4,3" ToolTip="重命名或移除所选领域" AutomationProperties.Name="管理领域"/>
         </Grid>
         <DockPanel Margin="0,0,0,9">
-            <Button Name="AddFiles" Content="添加文件" Height="30" Padding="12,0" Background="#FFD966" BorderBrush="#D9C97A"/>
-            <Button Name="AddFolder" Content="添加文件夹" Height="30" Padding="12,0" Margin="7,0" Background="#FFE9A8" BorderBrush="#D9C97A"/>
-            <TextBlock Name="FileCount" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#8A7D3A"/>
+            <Button Name="AddFiles" Content="添加文件" Height="30" Padding="12,0" Background="#D9E9FF" BorderBrush="#CBDCF4"/>
+            <Button Name="AddFolder" Content="添加文件夹" Height="30" Padding="12,0" Margin="7,0" Background="#EDF4FF" BorderBrush="#CBDCF4"/>
+            <TextBlock Name="FileCount" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#596F8D"/>
         </DockPanel>
         </StackPanel>
-        <Border Grid.Row="1" Name="DropZone" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Background="White" Padding="7,4">
+        <Border Grid.Row="1" Name="DropZone" BorderBrush="#DCE7F6" BorderThickness="1" CornerRadius="6" Background="White" Padding="7,4">
             <Grid>
                 <ScrollViewer Name="FileScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Name="FileList"/>
@@ -422,12 +422,12 @@ function Get-FileDropEffect($e) {
                 <StackPanel Name="EmptyHint" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                     <Path HorizontalAlignment="Center" Stroke="#B58129" StrokeThickness="1.6" Fill="#FFE093"
                           Data="M2,6 Q2,3 5,3 H17 L22,9 H41 Q44,9 44,12 V33 Q44,36 41,36 H5 Q2,36 2,33 Z M2,14 H44"/>
-                    <TextBlock Margin="0,14,0,6" HorizontalAlignment="Center" Foreground="#584D2F" Text="拖入文件或文件夹"/>
-                    <TextBlock HorizontalAlignment="Center" Foreground="#766F63" FontWeight="Normal" Text="先选领域和类别，再添加资料"/>
+                    <TextBlock Margin="0,14,0,6" HorizontalAlignment="Center" Foreground="#1D2F4A" Text="拖入文件或文件夹"/>
+                    <TextBlock HorizontalAlignment="Center" Foreground="#627B9C" FontWeight="Normal" Text="先选领域和类别，再添加资料"/>
                 </StackPanel>
             </Grid>
         </Border>
-        <TextBlock Name="FileStatus" Grid.Row="2" Margin="2,9,0,1" Foreground="#766F63" FontSize="12"
+        <TextBlock Name="FileStatus" Grid.Row="2" Margin="2,9,0,1" Foreground="#627B9C" FontSize="12"
                    FontWeight="Normal" TextWrapping="Wrap" Text="点击名称打开，右键可复制路径或移出常用。"/>
     </Grid>
 </TabItem>

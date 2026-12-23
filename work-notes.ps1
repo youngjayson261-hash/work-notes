@@ -228,19 +228,114 @@ function Get-CarryLabel($task, [string]$day, [string]$today) {
 $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
 
 # ================= 界面 =================
+. (Join-Path $scriptDir 'work-sky.ps1')
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="工作便签" Width="420" Height="580" Topmost="True"
-        WindowStartupLocation="Manual" ResizeMode="CanResizeWithGrip"
-        Background="#FFF8DC" FontFamily="Microsoft YaHei" FontSize="13">
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="工作便签" Width="468" Height="672" MinWidth="290" MinHeight="360" Topmost="True"
+        WindowStartupLocation="Manual" WindowStyle="None" ResizeMode="CanResize"
+        Background="White" Foreground="#1D2F4A" FontFamily="Microsoft YaHei" FontSize="14"
+        TextOptions.TextFormattingMode="Display">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="5" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
     <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#3269CD"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="8"
+                                Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#D8E8FF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#BFD8FF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value=".48"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SkyButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Height" Value="26"/>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#596F8D"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Grid Height="43" Background="Transparent">
+                            <ContentPresenter x:Name="Label" ContentSource="Header" HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" Margin="0,0,0,3" TextElement.FontSize="14"
+                                              TextElement.Foreground="#596F8D" TextElement.FontWeight="Normal"/>
+                            <Border x:Name="Mark" Width="44" Height="3" VerticalAlignment="Bottom" CornerRadius="2"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Label" Property="TextElement.Foreground" Value="#3269CD"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Label" Property="TextElement.Foreground" Value="#3269CD"/>
+                                <Setter TargetName="Label" Property="TextElement.FontWeight" Value="Bold"/>
+                                <Setter TargetName="Mark" Property="Background" Value="#3269CD"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <DockPanel Background="Transparent">
+                            <Grid Width="18" Height="18" VerticalAlignment="Top" Margin="0,4,0,0">
+                                <Ellipse x:Name="Ring" Stroke="#95A8C1" StrokeThickness="1.5"/>
+                                <Path x:Name="Tick" Data="M4.5 9L8 12.5 13.6 5.9" StrokeThickness="2" StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Grid>
+                            <ContentPresenter Margin="6,2,0,0"/>
+                        </DockPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="#3269CD"/>
+                                <Setter TargetName="Ring" Property="Fill" Value="#E6EFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="#3269CD"/>
+                                <Setter TargetName="Ring" Property="Fill" Value="#3269CD"/>
+                                <Setter TargetName="Tick" Property="Stroke" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".72"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="TaskTitle" TargetType="TextBox">
             <Setter Property="AutomationProperties.AutomationId" Value="TaskTitle"/>
             <Setter Property="AutomationProperties.Name" Value="编辑任务标题"/>
             <Setter Property="ToolTip" Value="单击修改标题，Enter 保存，Esc 取消"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="MinHeight" Value="23"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Foreground" Value="#1D2F4A"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
@@ -249,7 +344,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsChecked}" Value="True">
                     <Setter Property="TextDecorations" Value="Strikethrough"/>
-                    <Setter Property="Foreground" Value="#A89B5F"/>
+                    <Setter Property="Foreground" Value="#8396B0"/>
                 </DataTrigger>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Background" Value="#F5F8FF"/>
@@ -258,7 +353,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                     <Setter Property="Background" Value="#F5F8FF"/>
                     <Setter Property="BorderBrush" Value="#7493D3"/>
                     <Setter Property="TextDecorations" Value="{x:Null}"/>
-                    <Setter Property="Foreground" Value="#262A30"/>
+                    <Setter Property="Foreground" Value="#1D2F4A"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -280,19 +375,19 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="HasContent" Value="False">
-                    <Setter Property="Foreground" Value="#625E55"/>
+                    <Setter Property="Foreground" Value="#596F8D"/>
                 </Trigger>
                 <Trigger Property="HasContent" Value="True">
                     <Setter TargetName="Count" Property="Margin" Value="4,0,0,0"/>
-                    <Setter TargetName="Surface" Property="Background" Value="#F0F4FF"/>
-                    <Setter Property="Foreground" Value="#405FA2"/>
+                    <Setter TargetName="Surface" Property="Background" Value="#EAF2FF"/>
+                    <Setter Property="Foreground" Value="#3269CD"/>
                 </Trigger>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Surface" Property="BorderBrush" Value="#405FA2"/>
-                    <Setter Property="Foreground" Value="#405FA2"/>
+                    <Setter TargetName="Surface" Property="BorderBrush" Value="#3269CD"/>
+                    <Setter Property="Foreground" Value="#3269CD"/>
                 </Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="Surface" Property="BorderBrush" Value="#405FA2"/>
+                    <Setter TargetName="Surface" Property="BorderBrush" Value="#3269CD"/>
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter TargetName="Surface" Property="Background" Value="#DFE8FF"/>
@@ -307,13 +402,13 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                             <StackPanel Background="Transparent" Orientation="Horizontal">
                                 <Border Width="2" Height="14" Background="#A9B9D9" CornerRadius="1"/>
                                 <TextBlock Text="{TemplateBinding Content}" Margin="7,0" FontSize="11.5"
-                                           Foreground="#766F63" VerticalAlignment="Center"/>
+                                           Foreground="#627B9C" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ControlTemplate>
                     </Button.Template>
                 </Button>
                 <TextBox x:Name="Summary" IsReadOnly="True" IsReadOnlyCaretVisible="True" Cursor="IBeam"
-                         TextWrapping="Wrap" FontSize="13" Foreground="#625E55" Background="Transparent"
+                         TextWrapping="Wrap" FontSize="13" Foreground="#596F8D" Background="Transparent"
                          AutomationProperties.Name="最新进展，可选择复制">
                     <TextBox.Template>
                         <ControlTemplate TargetType="TextBox">
@@ -336,7 +431,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
             </DockPanel>
         </DataTemplate>
         <DataTemplate x:Key="BatchView">
-            <Grid Margin="0,10,0,0">
+            <Grid Margin="16,12,16,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -344,13 +439,13 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                 </Grid.RowDefinitions>
                 <DockPanel Margin="0,0,0,8">
                     <Button x:Name="SelectAll" Width="54" Height="28" Content="全选"
-                            Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="只选择当前显示的可移动任务"/>
+                            Background="#EDF4FF" BorderBrush="#CBDCF4" ToolTip="只选择当前显示的可移动任务"/>
                     <Button x:Name="Cancel" Width="54" DockPanel.Dock="Right" Content="取消"
-                            Background="#FFF8DC" BorderBrush="#D9C97A" ToolTip="退出多选 (Esc)"/>
-                    <TextBlock x:Name="SelectionCount" Foreground="#405FA2" TextAlignment="Center"
+                            Background="#F2F6FC" BorderBrush="#CBDCF4" ToolTip="退出多选 (Esc)"/>
+                    <TextBlock x:Name="SelectionCount" Foreground="#3269CD" TextAlignment="Center"
                                TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </DockPanel>
-                <Border Grid.Row="1" Background="White" BorderBrush="#E0D9B0" BorderThickness="1"
+                <Border Grid.Row="1" Background="White" BorderBrush="#DCE7F6" BorderThickness="1"
                         CornerRadius="6" Padding="5">
                     <ListBox x:Name="Rows" BorderThickness="0" SelectionMode="Multiple"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -364,7 +459,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                                                     Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
                                                 <DockPanel>
                                                     <Grid Width="17" Height="17" Margin="0,2,9,0" VerticalAlignment="Top">
-                                                        <Ellipse x:Name="Circle" Stroke="#B5B3A9" StrokeThickness="1.3"/>
+                                                        <Ellipse x:Name="Circle" Stroke="#95A8C1" StrokeThickness="1.3"/>
                                                         <Path x:Name="Tick" Visibility="Hidden" Stroke="White" StrokeThickness="1.8"
                                                               StrokeLineJoin="Round" Data="M4,8 L7.3,11.3 L13,5.8"/>
                                                     </Grid>
@@ -377,8 +472,8 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                                                 </Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
                                                     <Setter TargetName="Row" Property="Background" Value="#EDF2FF"/>
-                                                    <Setter TargetName="Circle" Property="Fill" Value="#405FA2"/>
-                                                    <Setter TargetName="Circle" Property="Stroke" Value="#405FA2"/>
+                                                    <Setter TargetName="Circle" Property="Fill" Value="#3269CD"/>
+                                                    <Setter TargetName="Circle" Property="Stroke" Value="#3269CD"/>
                                                     <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
                                                 </Trigger>
                                                 <Trigger Property="IsKeyboardFocused" Value="True">
@@ -393,93 +488,128 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                     </ListBox>
                 </Border>
                 <UniformGrid x:Name="Actions" Grid.Row="2" Columns="2" Margin="0,9,0,0" Height="33">
-                    <Button Margin="0,0,4,0" Background="#FFD966" BorderBrush="#D9C97A"/>
-                    <Button Margin="4,0,0,0" Background="#FFE9A8" BorderBrush="#D9C97A"/>
+                    <Button Margin="0,0,4,0" Background="#D9E9FF" BorderBrush="#CBDCF4"/>
+                    <Button Margin="4,0,0,0" Background="#EDF4FF" BorderBrush="#CBDCF4"/>
                 </UniformGrid>
             </Grid>
         </DataTemplate>
-        <DataTemplate x:Key="UndatedList">
-            <Grid Margin="0,10,0,0" Background="#FFF8DC">
+        <DataTemplate x:Key="TaskPage">
+            <Grid Margin="18,0,18,15" Background="White">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock x:Name="Intro" Grid.Row="0" Margin="2,0,0,8" Foreground="#75692F"
-                           FontWeight="Normal" TextWrapping="Wrap"/>
-                <Grid Grid.Row="1" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="InputBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" BorderBrush="#D9C97A"/>
-                    <Button x:Name="AddBtn" Grid.Column="1" Content="添加" Width="56" Height="30" Margin="6,0,0,0" Background="#FFD966" BorderBrush="#D9C97A"/>
-                    <Button x:Name="MultiBtn" Grid.Column="2" Content="多选" Width="48" Height="30" Margin="6,0,0,0"
-                            Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="一次移动多条任务，保留子任务和进展"/>
-                </Grid>
-                <Border Grid.Row="2" Background="White" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Padding="8">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="TaskList"/>
-                    </ScrollViewer>
+                <StackPanel Margin="0,8,0,4">
+                    <DockPanel MinHeight="32" TextElement.FontSize="12.5" TextElement.FontWeight="Normal">
+                        <Button x:Name="MultiBtn" DockPanel.Dock="Right" Margin="3,0,0,0"
+                                ToolTip="一次移动多条任务，保留子任务和进展" AutomationProperties.Name="多选">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Stroke="#3269CD" StrokeThickness="1.4" StrokeLineJoin="Round" VerticalAlignment="Center"
+                                      Data="M11 2H3Q1 2 1 4V13Q1 15 3 15H12Q14 15 14 13V8 M4 7L7 10 15 2"/>
+                                <TextBlock Text="多选" Margin="5,0,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="HideDone" DockPanel.Dock="Right" Foreground="#596F8D" Padding="4,2"/>
+                        <TextBlock x:Name="CountText" DockPanel.Dock="Left" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#596F8D"/>
+                        <ProgressBar x:Name="Progress" Height="6" MaxWidth="96" Margin="10,0,8,0" VerticalAlignment="Center">
+                            <ProgressBar.Template>
+                                <ControlTemplate TargetType="ProgressBar">
+                                    <Grid x:Name="PART_Track" ClipToBounds="True">
+                                        <Border Background="#E6EDF7" CornerRadius="3"/>
+                                        <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                    <GradientStop Color="#3269CD" Offset="0"/>
+                                                    <GradientStop Color="#7EB8FF" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>
+                                    </Grid>
+                                </ControlTemplate>
+                            </ProgressBar.Template>
+                        </ProgressBar>
+                    </DockPanel>
+                    <TextBlock x:Name="CarryWarning" Visibility="Collapsed" Foreground="#9A4B1E"
+                               FontSize="11" TextWrapping="Wrap" Text="顺延未保存，一分钟后重试"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="TaskList"/>
+                </ScrollViewer>
+                <Border Grid.Row="2" Background="#F2F6FC" CornerRadius="13" Padding="12,7,7,7" Margin="0,10,0,0"
+                        BorderBrush="#DFE9F8" BorderThickness="1">
+                    <DockPanel>
+                        <Button x:Name="AddBtn" DockPanel.Dock="Right" Width="33" Height="33"
+                                Margin="5,0,0,0" AutomationProperties.Name="添加" ToolTip="添加 (Enter)">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Send" Background="#3269CD" CornerRadius="10">
+                                        <Path HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="White"
+                                              StrokeThickness="2" Data="M1 8L8 1 15 8 M8 1V16" StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Send" Property="Background" Value="#2053AF"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                        <Path Stroke="#596F8D" StrokeThickness="1.6" Data="M0 7H14 M7 0V14" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <Grid>
+                            <TextBox x:Name="InputBox" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
+                                     FontWeight="Normal" Foreground="#1D2F4A" AutomationProperties.Name="输入事项"/>
+                            <TextBlock x:Name="Prompt" Foreground="#596F8D" Margin="3,0,0,0" FontWeight="Normal"
+                                       IsHitTestVisible="False" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=InputBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
                 </Border>
-                <DockPanel Grid.Row="3" Margin="0,8,0,0">
-                    <Button x:Name="HideDone" Content="隐藏已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
-                    <TextBlock x:Name="CountText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#8A7D3A"/>
-                </DockPanel>
             </Grid>
         </DataTemplate>
     </Window.Resources>
-    <Grid Margin="12">
-        <TabControl x:Name="Tabs" BorderThickness="0" Background="#FFF8DC">
-            <TabItem Header="今日事项" FontWeight="Bold">
-                <Grid Margin="0,10,0,0" Background="#FFF8DC">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                        <Button x:Name="PrevDay" Content="&#x25C0;" Width="28" DockPanel.Dock="Left"/>
-                        <Button x:Name="NextDay" Content="&#x25B6;" Width="28" DockPanel.Dock="Right"/>
-                        <Button x:Name="TodayBtn" Content="回到今天" DockPanel.Dock="Right" Margin="4,0" Padding="6,0"/>
-                        <TextBlock x:Name="DateText" VerticalAlignment="Center" HorizontalAlignment="Center" FontWeight="Bold" FontSize="14"/>
+    <Grid Background="White">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        $skyHeader
+        <TabControl x:Name="Tabs" Grid.Row="1" Background="White" BorderThickness="0">
+            <TabControl.Template>
+                <ControlTemplate TargetType="TabControl">
+                    <DockPanel Background="White">
+                        <Border DockPanel.Dock="Top" BorderBrush="#E6EDF7" BorderThickness="0,0,0,1">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#F8FBFF" Offset="0"/>
+                                    <GradientStop Color="#FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <UniformGrid Rows="1" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once"/>
+                        </Border>
+                        <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
                     </DockPanel>
-                    <Grid Grid.Row="1" Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="InputBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" BorderBrush="#D9C97A"/>
-                        <Button x:Name="AddBtn" Grid.Column="1" Content="添加" Width="56" Height="30" Margin="6,0,0,0" Background="#FFD966" BorderBrush="#D9C97A"/>
-                        <Button x:Name="MultiBtn" Grid.Column="2" Content="多选" Width="48" Height="30" Margin="6,0,0,0"
-                                Background="#FFE9A8" BorderBrush="#D9C97A" ToolTip="一次移动多条任务，保留子任务和进展"/>
-                    </Grid>
-                    <Border Grid.Row="2" Background="White" BorderBrush="#E0D9B0" BorderThickness="1" CornerRadius="6" Padding="8">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="TaskList"/>
-                        </ScrollViewer>
-                    </Border>
-                    <DockPanel Grid.Row="3" Margin="0,8,0,0">
-                        <Button x:Name="HideDone" Content="隐藏已完成" DockPanel.Dock="Right" Padding="8,2" Background="#FFE9A8" BorderBrush="#D9C97A"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="CountText" TextWrapping="Wrap" Foreground="#8A7D3A"/>
-                            <TextBlock x:Name="CarryWarning" Visibility="Collapsed" Foreground="#9A4B1E"
-                                       FontSize="11" TextWrapping="Wrap" Text="顺延未保存，一分钟后重试"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Grid>
-            </TabItem>
-            <TabItem x:Name="TodoTab" Header="To Do" FontWeight="Bold"/>
-            <TabItem x:Name="OngoingTab" Header="持续任务" FontWeight="Bold"/>
+                </ControlTemplate>
+            </TabControl.Template>
+            <TabItem x:Name="TodayTab" Header="今日事项"/>
+            <TabItem x:Name="TodoTab" Header="To Do"/>
+            <TabItem x:Name="OngoingTab" Header="持续任务"/>
         </TabControl>
-        <Border x:Name="TransferNotice" Visibility="Collapsed" IsHitTestVisible="False"
-                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,41"
-                Background="#EB494330" CornerRadius="8" Padding="12,6">
-            <TextBlock Foreground="White"/>
+        <Border x:Name="TransferNotice" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,76"
+                Background="#EF243B60" CornerRadius="10" Padding="14,8">
+            <TextBlock Foreground="White" TextWrapping="Wrap"/>
         </Border>
     </Grid>
 </Window>
@@ -488,22 +618,16 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $window = [System.Windows.Markup.XamlReader]::Load($reader)
 
-$PrevDay    = $window.FindName('PrevDay')
-$NextDay    = $window.FindName('NextDay')
-$TodayBtn   = $window.FindName('TodayBtn')
-$DateText   = $window.FindName('DateText')
-$InputBox   = $window.FindName('InputBox')
-$AddBtn     = $window.FindName('AddBtn')
-$TaskList   = $window.FindName('TaskList')
-$HideDone  = $window.FindName('HideDone')
-$CountText  = $window.FindName('CountText')
-$CarryWarning = $window.FindName('CarryWarning')
+$PrevDay  = $window.FindName('PrevDay')
+$NextDay  = $window.FindName('NextDay')
+$TodayBtn = $window.FindName('TodayBtn')
+$DateText = $window.FindName('DateText')
 
-function New-UndatedPage($tabName, $key, $intro) {
+function New-TaskPage($tabName, $key, $prompt) {
     $tab = $window.FindName($tabName)
-    $view = $window.Resources['UndatedList'].LoadContent()
+    $view = $window.Resources['TaskPage'].LoadContent()
     $tab.Content = $view
-    $view.FindName('Intro').Text = $intro
+    $view.FindName('Prompt').Text = $prompt
     return @{
         Key = $key
         InputBox = $view.FindName('InputBox')
@@ -512,28 +636,24 @@ function New-UndatedPage($tabName, $key, $intro) {
         Panel = $view.FindName('TaskList')
         HideButton = $view.FindName('HideDone')
         CountText = $view.FindName('CountText')
+        Progress = $view.FindName('Progress')
+        Prompt = $view.FindName('Prompt')
         HideDone = $false
     }
 }
 
-$TodoPage = New-UndatedPage 'TodoTab' $TodoKey '待定的事放这里。点「转」移到今天或持续任务。'
-$OngoingPage = New-UndatedPage 'OngoingTab' $OngoingKey '多天推进的事放这里。点「转」可移动或复制到今天。'
+$DailyPage = New-TaskPage 'TodayTab' $null '添加今日事项'
+$InputBox = $DailyPage.InputBox
+$AddBtn = $DailyPage.AddButton
+$TaskList = $DailyPage.Panel
+$HideDone = $DailyPage.HideButton
+$CountText = $DailyPage.CountText
+$CarryWarning = $window.FindName('TodayTab').Content.FindName('CarryWarning')
+$TodoPage = New-TaskPage 'TodoTab' $TodoKey '添加 To Do'
+$OngoingPage = New-TaskPage 'OngoingTab' $OngoingKey '添加持续任务'
 $UndatedPages = @($TodoPage, $OngoingPage)
 
 # ================= 小控件工厂 =================
-function New-SmallButton($label, $tip) {
-    $b = New-Object System.Windows.Controls.Button
-    $b.Content = $label
-    $b.Width = 24
-    $b.Height = 22
-    $b.FontSize = 11
-    $b.Margin = '2,0,0,0'
-    $b.Background = '#FFF3C4'
-    $b.BorderBrush = '#E0D9B0'
-    $b.VerticalAlignment = 'Top'
-    if ($tip) { $b.ToolTip = $tip }
-    return $b
-}
 
 function New-StyledText($text, $done) {
     $tb = New-Object System.Windows.Controls.TextBlock
@@ -542,7 +662,7 @@ function New-StyledText($text, $done) {
     $tb.Margin = '2,0'
     if ($done) {
         $tb.TextDecorations = [System.Windows.TextDecorations]::Strikethrough
-        $tb.Foreground = '#A89B5F'
+        $tb.Foreground = '#8396B0'
     }
     return $tb
 }
@@ -606,7 +726,8 @@ function Add-TaskTitle($row, $tag, $archived) {
     }
 
     $toggle = if ($tag.Sub) { $onSubToggle } else { $onTaskToggle }
-    $check.Width = 18
+    $check.Width = 20
+    $check.Margin = '0,0,4,0'
     $check.Add_Checked($toggle)
     $check.Add_Unchecked($toggle)
     [Windows.Controls.DockPanel]::SetDock($check, 'Left')
@@ -615,6 +736,8 @@ function Add-TaskTitle($row, $tag, $archived) {
     $box = [Windows.Controls.TextBox]::new()
     $box.DataContext = $check
     $box.Style = $window.Resources['TaskTitle']
+    $box.FontWeight = if ($tag.Sub) { 'Normal' } else { 'Bold' }
+    $box.FontSize = if ($tag.Sub) { 13.5 } else { 14.5 }
     $box.Tag = $item
     $box.Text = $item.text
     # Let native clicks position the caret. Keep unhandled clicks out of the parent ScrollViewer.
@@ -668,6 +791,7 @@ $onTaskToggle = {
     foreach ($sub in $task.subs) { $sub.done = $v }
     Save-Notes
     Render-AllTasks
+    if ($v) { Show-PikaReaction -Celebrate }
 }
 
 $onSubToggle = {
@@ -679,6 +803,7 @@ $onSubToggle = {
     if ($tag.Task.subs.Count -gt 0) { $tag.Task.done = $all }
     Save-Notes
     Render-AllTasks
+    if ($tag.Sub.done) { Show-PikaReaction -Celebrate }
 }
 
 $onDeleteTask = {
@@ -801,23 +926,52 @@ function Get-MoveChoices($key) {
     return $choices
 }
 
-function New-TransferButton($tag) {
-    $button = New-SmallButton '转' '移动任务，保留子任务和进展'
+function Add-TaskMenuAction($menu, $header, $tag, $handler) {
+    $action = [Windows.Controls.MenuItem]::new()
+    $action.Header = $header
+    $action.Tag = $tag
+    $action.Add_Click($handler)
+    [void]$menu.Items.Add($action)
+}
+
+function Add-TaskMenu($row, $tag, $archived) {
+    $button = [Windows.Controls.Button]::new()
+    $button.Content = '•••'
+    $button.Foreground = '#596F8D'
+    $button.Width = 29
+    $button.Height = 26
+    $button.Padding = '0'
+    $button.FontSize = 12
+    $button.VerticalAlignment = 'Top'
+    $button.ToolTip = '更多操作'
     $menu = [Windows.Controls.ContextMenu]::new()
-    $choices = Get-MoveChoices $tag.Key
-    if ($tag.Key -eq $OngoingKey) { $choices['复制到今天'] = 'copyToday' }
-    foreach ($choice in $choices.GetEnumerator()) {
-        if ($choice.Value -eq 'copyToday') { [void]$menu.Items.Add([Windows.Controls.Separator]::new()) }
-        $action = [Windows.Controls.MenuItem]::new()
-        $action.Header = $choice.Key
-        $action.Tag = @{ Source = $tag; Destination = $choice.Value }
-        $action.Add_Click({
-            param($sender, $e)
-            $source = $sender.Tag.Source
-            Invoke-TaskTransfer $source.Key $source.Task $sender.Tag.Destination $sender.Header
-        })
-        [void]$menu.Items.Add($action)
+    $menu.FontFamily = $window.FontFamily
+    $menu.FontSize = 13
+    if ($tag.Sub) {
+        Add-TaskMenuAction $menu '编辑子任务' $tag $onEditSub
+        Add-TaskMenuAction $menu '删除子任务' $tag $onDeleteSub
+    } else {
+        if (-not $archived) {
+            $button.ToolTip = '添加子任务、编辑或移动任务'
+            Add-TaskMenuAction $menu '添加子任务' $tag $onAddSub
+            Add-TaskMenuAction $menu '编辑任务' $tag $onEditTask
+            [void]$menu.Items.Add([Windows.Controls.Separator]::new())
+            $choices = Get-MoveChoices $tag.Key
+            if ($tag.Key -eq $OngoingKey) { $choices['复制到今天'] = 'copyToday' }
+            foreach ($choice in $choices.GetEnumerator()) {
+                $argsTag = @{ Source = $tag; Destination = $choice.Value }
+                Add-TaskMenuAction $menu $choice.Key $argsTag {
+                    param($sender, $e)
+                    $source = $sender.Tag.Source
+                    Invoke-TaskTransfer $source.Key $source.Task $sender.Tag.Destination $sender.Header
+                }
+            }
+            [void]$menu.Items.Add([Windows.Controls.Separator]::new())
+        }
+        Add-TaskMenuAction $menu '删除任务' $tag $onDeleteTask
     }
+    $menu.Items[$menu.Items.Count - 1].Foreground = '#B34850'
+    [Windows.Automation.AutomationProperties]::SetName($button, $button.ToolTip)
     $button.ContextMenu = $menu
     $button.Add_Click({
         param($sender, $e)
@@ -825,12 +979,14 @@ function New-TransferButton($tag) {
         $sender.ContextMenu.Placement = 'Bottom'
         $sender.ContextMenu.IsOpen = $true
     })
-    return $button
+    [Windows.Controls.DockPanel]::SetDock($button, 'Right')
+    [void]$row.Children.Add($button)
 }
 
 # ================= 批量移动 =================
 $script:batch = $null
 $taskTabs = $window.FindName('Tabs')
+Initialize-Sky
 
 function Close-TaskSelection {
     if (-not $script:batch) { return }
@@ -865,7 +1021,7 @@ function Open-TaskSelection($source) {
             $line = [Windows.Controls.TextBlock]::new()
             $line.Text = $details -join ' · '
             $line.Margin = '2,3,0,0'
-            $line.Foreground = '#766F63'
+            $line.Foreground = '#627B9C'
             $line.FontWeight = 'Normal'
             $line.FontSize = 12
             $line.TextTrimming = 'CharacterEllipsis'
@@ -923,7 +1079,7 @@ $window.Add_PreviewKeyDown({
         Close-TaskSelection
     }
 })
-$dailyMulti = $window.FindName('MultiBtn')
+$dailyMulti = $DailyPage.MultiButton
 foreach ($button in @($dailyMulti, $TodoPage.MultiButton, $OngoingPage.MultiButton)) {
     $button.Add_Click({ param($sender, $e) Open-TaskSelection $sender.Tag })
 }
@@ -938,7 +1094,7 @@ function Add-UpdateBubble($row, $item, $archived) {
     $button = [Windows.Controls.Button]::new()
     $button.Template = $window.Resources['UpdateBubble']
     $button.Cursor = 'Hand'
-    $button.Margin = '4,0,3,0'
+    $button.Margin = '3,1,1,0'
     $button.VerticalAlignment = 'Top'
     $button.FontSize = 12
     $button.Tag = $item
@@ -1047,7 +1203,7 @@ function Toggle-Updates($item) {
 function New-UpdateEditor($item, $archived) {
     [xml]$markup = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        Background="#FFF8DC" BorderBrush="#E5D9AD" BorderThickness="1" CornerRadius="9"
+        Background="#F2F6FC" BorderBrush="#DCE7F6" BorderThickness="1" CornerRadius="9"
         Padding="10,7" TextElement.FontWeight="Normal">
     <StackPanel>
         <DockPanel Margin="0,0,0,6">
@@ -1056,12 +1212,12 @@ function New-UpdateEditor($item, $archived) {
             <TextBlock Name="Heading" VerticalAlignment="Center" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <TextBox Name="Entry" MinLines="2" MaxLines="5" Padding="7,5" AcceptsReturn="True"
-                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderBrush="#D9C97A"
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderBrush="#CBDCF4"
                  AutomationProperties.Name="填写进展"/>
         <DockPanel Margin="0,7,0,0">
             <Button Name="Save" DockPanel.Dock="Right" Content="保存进展" Padding="10,4"
-                    Background="#FFD966" BorderBrush="#E6C44E" FontWeight="Bold" IsEnabled="False"/>
-            <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="#625E55" Text="Ctrl + Enter"/>
+                    Background="#D9E9FF" BorderBrush="#BDD4F6" FontWeight="Bold" IsEnabled="False"/>
+            <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="#596F8D" Text="Ctrl + Enter"/>
         </DockPanel>
         <StackPanel Name="History"/>
     </StackPanel>
@@ -1077,7 +1233,7 @@ function New-UpdateEditor($item, $archived) {
         $stamp = New-UpdateHistoryText (Format-UpdateTimestamp $update.at)
         $stamp.ToolTip = $update.at
         $stamp.Margin = '0,8,0,2'
-        $stamp.Foreground = '#766F63'
+        $stamp.Foreground = '#627B9C'
         $stamp.FontSize = 11
         $body = New-UpdateHistoryText $update.text
         Add-UpdateCopyMenu $body $update.text
@@ -1152,8 +1308,10 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
     if ($list.Count -eq 0) {
         $hint = New-Object System.Windows.Controls.TextBlock
         $hint.Text = $hintText
-        $hint.Foreground = '#B0A45E'
-        $hint.Margin = '4,8'
+        $hint.Foreground = '#657C9A'
+        $hint.Margin = '4,35'
+        $hint.HorizontalAlignment = 'Center'
+        $hint.TextWrapping = 'Wrap'
         [void]$panel.Children.Add($hint)
         return
     }
@@ -1167,9 +1325,11 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
     if ($visibleTasks.Count -eq 0) {
         $hint = New-Object System.Windows.Controls.TextBlock
         $hint.Text = "已完成的 $($list.Count) 项已隐藏，点「显示已完成」可重新打开"
-        $hint.Foreground = '#B0A45E'
+        $hint.Foreground = '#657C9A'
         $hint.TextWrapping = 'Wrap'
-        $hint.Margin = '4,8'
+        $hint.Margin = '4,35'
+        $hint.HorizontalAlignment = 'Center'
+        $hint.TextWrapping = 'Wrap'
         [void]$panel.Children.Add($hint)
         return
     }
@@ -1184,38 +1344,8 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
         $block = New-Object System.Windows.Controls.StackPanel
 
         $row = New-Object System.Windows.Controls.DockPanel
-        $row.Margin = '0,6,0,3'
-
-        $actions = [Windows.Controls.Primitives.UniformGrid]::new()
-        $actions.VerticalAlignment = 'Top'
-        $actions.Columns = 1
-        [Windows.Controls.DockPanel]::SetDock($actions, 'Right')
-        [void]$row.Children.Add($actions)
-        if (-not $archived) {
-            $actions.Columns = 4
-            $row.Tag = $actions
-            $row.Add_SizeChanged({
-                param($sender, $e)
-                if ($e.WidthChanged) {
-                    # Keep room for a readable title in a narrow sticky note.
-                    $sender.Tag.Columns = if ($e.NewSize.Width -lt 270) { 2 } else { 4 }
-                }
-            })
-            $subBtn = New-SmallButton '子' '添加子任务'
-            $subBtn.Tag = $tag
-            $subBtn.Add_Click($onAddSub)
-            [void]$actions.Children.Add($subBtn)
-
-            $editBtn = New-SmallButton '改' '编辑任务'
-            $editBtn.Tag = $tag
-            $editBtn.Add_Click($onEditTask)
-            [void]$actions.Children.Add($editBtn)
-            [void]$actions.Children.Add((New-TransferButton $tag))
-        }
-        $del = New-SmallButton 'x' '删除任务'
-        $del.Tag = $tag
-        $del.Add_Click($onDeleteTask)
-        [void]$actions.Children.Add($del)
+        $row.Margin = '1,9,0,3'
+        Add-TaskMenu $row $tag $archived
         Add-UpdateBubble $row $task $archived
 
         $badge = New-Object System.Windows.Controls.TextBlock
@@ -1223,7 +1353,7 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
         $badge.FontSize = 11
         $badge.VerticalAlignment = 'Center'
         $badge.Margin = '4,0,0,0'
-        if ($task.subs.Count -gt 0 -and $task.done) { $badge.Foreground = '#4E9A51' } else { $badge.Foreground = '#8A7D3A' }
+        if ($task.subs.Count -gt 0 -and $task.done) { $badge.Foreground = '#4E9A51' } else { $badge.Foreground = '#596F8D' }
         [System.Windows.Controls.DockPanel]::SetDock($badge, 'Right')
         [void]$row.Children.Add($badge)
 
@@ -1233,71 +1363,56 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
         if (-not $isUndated -and $task.carry) {
             $note = [Windows.Controls.TextBlock]::new()
             $note.Text = Get-CarryLabel $task $listKey $script:calendarDay
-            $note.Margin = '20,0,0,3'
+            $note.Margin = '28,1,0,3'
             $note.FontSize = 11.5
             $note.FontWeight = 'Normal'
             $note.TextWrapping = 'Wrap'
-            $note.Foreground = if ($archived) { '#93571A' } else { '#405FA2' }
+            $note.Foreground = if ($archived) { '#93571A' } else { '#3269CD' }
             $note.ToolTip = "最初日期 $($task.carry.origin)"
             if ($task.carry.from) { $note.ToolTip += " · 来自 $($task.carry.from)" }
             if ($task.carry.to) { $note.ToolTip += " · 转至 $($task.carry.to)" }
             [void]$block.Children.Add($note)
         }
-        Add-UpdateDetails $block $task 20 $archived
+        Add-UpdateDetails $block $task 28 $archived
 
         foreach ($sub in @($task.subs.ToArray())) {
             if ($hideDone -and [bool]$sub.done) { continue }
             $srow = New-Object System.Windows.Controls.DockPanel
-            $srow.Margin = '26,3,0,2'
-
-            if (-not $archived) {
-                $sedit = New-SmallButton '改' '编辑子任务'
-                $sedit.Width = 20
-                $sedit.Height = 20
-                $sedit.Tag = @{ Task = $task; Sub = $sub; Key = $listKey }
-                $sedit.Add_Click($onEditSub)
-                [System.Windows.Controls.DockPanel]::SetDock($sedit, 'Right')
-                [void]$srow.Children.Add($sedit)
-
-                $sdel = New-SmallButton 'x' '删除子任务'
-                $sdel.Width = 20
-                $sdel.Height = 20
-                $sdel.Tag = @{ Task = $task; Sub = $sub; Key = $listKey }
-                $sdel.Add_Click($onDeleteSub)
-                [System.Windows.Controls.DockPanel]::SetDock($sdel, 'Right')
-                [void]$srow.Children.Add($sdel)
-            }
+            $srow.Margin = '28,4,0,2'
+            $subTag = @{ Task = $task; Sub = $sub; Key = $listKey }
+            if (-not $archived) { Add-TaskMenu $srow $subTag $false }
             Add-UpdateBubble $srow $sub $archived
 
-            Add-TaskTitle $srow @{ Task = $task; Sub = $sub; Key = $listKey } $archived
+            Add-TaskTitle $srow $subTag $archived
 
             [void]$block.Children.Add($srow)
-            Add-UpdateDetails $block $sub 46 $archived
+            Add-UpdateDetails $block $sub 55 $archived
         }
 
         [void]$panel.Children.Add($block)
 
         $sep = New-Object System.Windows.Controls.Border
         $sep.Height = 1
-        $sep.Background = '#F0E8C0'
-        $sep.Margin = '0,2'
+        $sep.Background = '#E6EDF7'
+        $sep.Margin = '0,5,0,0'
         [void]$panel.Children.Add($sep)
     }
 }
 
-function Update-Count {
-    $list = Get-List $script:currentDate
+function Update-Count($page, $list, $hidden) {
     $done = Get-HiddenTaskCount $list
-    $text = "共 $($list.Count) 项 · 已完成 $done"
-    $out = @($list | Where-Object { $_.carry.to }).Count
-    $inCount = @($list | Where-Object { $_.carry.from }).Count
-    if ($out) { $text += " · 已顺延 $out" }
-    elseif ($inCount) { $text += " · 转入 $inCount" }
-    if ($script:hideDailyDone) {
-        $hidden = Get-HiddenTaskCount $list
-        $text += " · 隐藏 $hidden"
+    $page.Progress.Maximum = [math]::Max(1, $list.Count)
+    $page.Progress.Value = $done
+    $page.CountText.Text = "已完成 $done / $($list.Count)"
+    $info = "共 $($list.Count) 项 · 已完成 $done"
+    if ($page -eq $DailyPage) {
+        $out = @($list | Where-Object { $_.carry.to }).Count
+        $inCount = @($list | Where-Object { $_.carry.from }).Count
+        if ($out) { $info += " · 已顺延 $out" }
+        elseif ($inCount) { $info += " · 转入 $inCount" }
     }
-    $CountText.Text = $text
+    if ($hidden) { $info += " · 隐藏 $done" }
+    $page.CountText.ToolTip = $page.Progress.ToolTip = $info
 }
 
 function Set-HideButton($button, $hideDone) {
@@ -1316,23 +1431,20 @@ function Update-HideButtons {
 }
 
 function Render-Daily {
-    $today = Get-Date -Format 'yyyy-MM-dd'
-    $suffix = ''
-    if ($script:currentDate -eq $today) { $suffix = ' (今天)' }
-    $d = [datetime]::ParseExact($script:currentDate, 'yyyy-MM-dd', $null)
-    $weekNames = @('周日','周一','周二','周三','周四','周五','周六')
-    $DateText.Text = $script:currentDate + ' ' + $weekNames[[int]$d.DayOfWeek] + $suffix
-    Render-TaskList $TaskList $script:currentDate $false '还没有事项，在上方输入后按回车添加' $script:hideDailyDone $dailyMulti
-    Update-Count
+    Update-SkyDate
+    $DailyPage.Prompt.Text = if ($script:currentDate -eq [datetime]::Today.ToString('yyyy-MM-dd')) {
+        '添加今日事项'
+    } else {
+        '添加这一天的事项'
+    }
+    Render-TaskList $TaskList $script:currentDate $false '还没有事项，在下方添加第一件事吧。' $script:hideDailyDone $dailyMulti
+    Update-Count $DailyPage (Get-List $script:currentDate) $script:hideDailyDone
 }
 
 function Render-Undated($page) {
-    Render-TaskList $page.Panel $page.Key $true '还没有事项，在上方输入后按回车添加' $page.HideDone $page.MultiButton
-    $list = Get-List $page.Key
-    $done = Get-HiddenTaskCount $list
-    $text = "共 $($list.Count) 项 · 已完成 $done"
-    if ($page.HideDone) { $text += " · 隐藏 $done" }
-    $page.CountText.Text = $text
+    $hint = if ($page.Key -eq $TodoKey) { '把还没定日期的事先记在这里。' } else { '把需要多天推进的事记在这里。' }
+    Render-TaskList $page.Panel $page.Key $true $hint $page.HideDone $page.MultiButton
+    Update-Count $page (Get-List $page.Key) $page.HideDone
 }
 
 function Render-AllTasks {
@@ -1349,7 +1461,7 @@ function Show-InputDialog($title, $label, $default = '') {
     $w.Height = 165
     $w.WindowStartupLocation = 'CenterOwner'
     $w.Owner = $window
-    $w.Background = '#FFF8DC'
+    $w.Background = '#F2F6FC'
     $w.FontFamily = 'Microsoft YaHei'
     $w.FontSize = 13
     $w.ResizeMode = 'NoResize'
@@ -1367,7 +1479,7 @@ function Show-InputDialog($title, $label, $default = '') {
     $tb.Margin = '0,10'
     $tb.Padding = '4,0'
     $tb.VerticalContentAlignment = 'Center'
-    $tb.BorderBrush = '#D9C97A'
+    $tb.BorderBrush = '#CBDCF4'
     $tb.Text = [string]$default
     [void]$sp.Children.Add($tb)
 
@@ -1381,8 +1493,8 @@ function Show-InputDialog($title, $label, $default = '') {
     $ok.Height = 26
     $ok.Margin = '0,0,8,0'
     $ok.IsDefault = $true
-    $ok.Background = '#FFD966'
-    $ok.BorderBrush = '#D9C97A'
+    $ok.Background = '#D9E9FF'
+    $ok.BorderBrush = '#CBDCF4'
     $ok.Tag = @{ Box = $tb; Win = $w }
     $ok.Add_Click({ param($s, $e) $script:dialogValue = $s.Tag.Box.Text; $s.Tag.Win.Close() })
     [void]$bp.Children.Add($ok)
@@ -1448,16 +1560,20 @@ foreach ($page in $UndatedPages) {
     })
 }
 $PrevDay.Add_Click({
+    Close-TaskSelection
     $d = [datetime]::ParseExact($script:currentDate, 'yyyy-MM-dd', $null)
     $script:currentDate = $d.AddDays(-1).ToString('yyyy-MM-dd')
     Render-Daily
 })
 $NextDay.Add_Click({
+    Close-TaskSelection
     $d = [datetime]::ParseExact($script:currentDate, 'yyyy-MM-dd', $null)
     $script:currentDate = $d.AddDays(1).ToString('yyyy-MM-dd')
     Render-Daily
 })
 $TodayBtn.Add_Click({
+    Close-TaskSelection
+    $taskTabs.SelectedIndex = 0
     $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
     Render-Daily
 })
@@ -1509,6 +1625,7 @@ $signalTimer = [Windows.Threading.DispatcherTimer]::new()
 $signalTimer.Interval = [TimeSpan]::FromMilliseconds(500)
 $signalTimer.Add_Tick({
     if ($window.OwnedWindows.Count -gt 0) { return }
+    if ($sky.Hour -ne [datetime]::Now.Hour) { Update-SkyDate }
     Sync-Calendar ([datetime]::Today.ToString('yyyy-MM-dd'))
     if ($showToday.WaitOne(0)) { Open-Today }
 })
@@ -1516,6 +1633,8 @@ $window.Add_Closed({ $signalTimer.Stop(); $noticeTimer.Stop(); $showToday.Dispos
 $signalTimer.Start()
 
 $workArea = [System.Windows.SystemParameters]::WorkArea
+$window.Width = [math]::Min($window.Width, $workArea.Width - 48)
+$window.Height = [math]::Min($window.Height, $workArea.Height - 48)
 $window.Left = $workArea.Right - $window.Width - 24
 $window.Top = $workArea.Bottom - $window.Height - 24
 
