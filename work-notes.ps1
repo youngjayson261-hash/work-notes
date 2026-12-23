@@ -235,6 +235,33 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
         WindowStartupLocation="Manual" ResizeMode="CanResizeWithGrip"
         Background="#FFF8DC" FontFamily="Microsoft YaHei" FontSize="13">
     <Window.Resources>
+        <Style x:Key="TaskTitle" TargetType="TextBox">
+            <Setter Property="AutomationProperties.AutomationId" Value="TaskTitle"/>
+            <Setter Property="AutomationProperties.Name" Value="编辑任务标题"/>
+            <Setter Property="ToolTip" Value="单击修改标题，Enter 保存，Esc 取消"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="MinHeight" Value="23"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                    <Setter Property="TextDecorations" Value="Strikethrough"/>
+                    <Setter Property="Foreground" Value="#A89B5F"/>
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#F5F8FF"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="Background" Value="#F5F8FF"/>
+                    <Setter Property="BorderBrush" Value="#7493D3"/>
+                    <Setter Property="TextDecorations" Value="{x:Null}"/>
+                    <Setter Property="Foreground" Value="#262A30"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <ControlTemplate x:Key="UpdateBubble" TargetType="Button">
             <Border x:Name="Surface" Background="Transparent" BorderBrush="Transparent"
                     BorderThickness="1" CornerRadius="8" Padding="5,2">
@@ -520,6 +547,118 @@ function New-StyledText($text, $done) {
     return $tb
 }
 
+# ================= 原地编辑标题 =================
+$script:activeTitle = $null
+
+function Save-TaskTitle($box) {
+    if (-not $box) { return $true }
+    $item = $box.Tag
+    $old = $item.text
+    if ($box.Text -ceq $old) { return $true }
+    $text = $box.Text.Trim()
+    if (-not $text -or $text -ceq $old) {
+        $box.Text = $old
+        return $true
+    }
+
+    $item.text = $text
+    try {
+        Save-Notes
+    } catch {
+        $item.text = $old
+        Show-Notice '标题保存失败，按 Enter 重试或 Esc 取消'
+        return $false
+    }
+    $box.Text = $text
+
+    # A full redraw on focus loss would swallow the next click and close text selections.
+    [Windows.Automation.AutomationProperties]::SetName($box.DataContext, "切换完成状态 · $text")
+    foreach ($control in $box.Parent.Children) {
+        if ($control -is [Windows.Controls.Button] -and $control.Tag -eq $item) {
+            [Windows.Automation.AutomationProperties]::SetName($control, "$text，$($control.ToolTip)")
+        }
+    }
+    if ($script:editingItem -eq $item) {
+        foreach ($panel in $box.Parent.Parent.Children) {
+            if ($panel -is [Windows.Controls.Border] -and $panel.Tag -eq $item) {
+                $heading = $panel.FindName('Heading')
+                $heading.Text = '写进展 · ' + $text
+                $heading.ToolTip = $text
+            }
+        }
+    }
+    return $true
+}
+
+function Add-TaskTitle($row, $tag, $archived) {
+    $item = if ($tag.Sub) { $tag.Sub } else { $tag.Task }
+    $check = [Windows.Controls.CheckBox]::new()
+    $check.Tag = $tag
+    $check.VerticalAlignment = 'Top'
+    $check.VerticalContentAlignment = 'Center'
+    $check.MinHeight = 23
+    $check.IsChecked = [bool]$item.done
+    [void]$row.Children.Add($check)
+    if ($archived) {
+        $check.Content = New-StyledText $item.text ([bool]$item.done)
+        $check.IsEnabled = $false
+        return
+    }
+
+    $toggle = if ($tag.Sub) { $onSubToggle } else { $onTaskToggle }
+    $check.Width = 18
+    $check.Add_Checked($toggle)
+    $check.Add_Unchecked($toggle)
+    [Windows.Controls.DockPanel]::SetDock($check, 'Left')
+    [Windows.Automation.AutomationProperties]::SetName($check, "切换完成状态 · $($item.text)")
+
+    $box = [Windows.Controls.TextBox]::new()
+    $box.DataContext = $check
+    $box.Style = $window.Resources['TaskTitle']
+    $box.Tag = $item
+    $box.Text = $item.text
+    # Let native clicks position the caret. Keep unhandled clicks out of the parent ScrollViewer.
+    $box.Add_MouseDown({
+        param($sender, $e)
+        if ($e.ChangedButton -eq 'Left') {
+            [void]$sender.Focus()
+            $e.Handled = $true
+        }
+    })
+    $box.Add_GotKeyboardFocus({ param($sender, $e) $script:activeTitle = $sender })
+    $box.Add_PreviewLostKeyboardFocus({
+        param($sender, $e)
+        if (-not (Save-TaskTitle $sender)) { $e.Handled = $true }
+    })
+    $box.Add_LostKeyboardFocus({
+        param($sender, $e)
+        if ($script:activeTitle -eq $sender) { $script:activeTitle = $null }
+    })
+    $box.Add_PreviewKeyDown({
+        param($sender, $e)
+        if ($e.Key -notin 'Return','Escape') { return }
+        $e.Handled = $true
+        if ($e.Key -eq 'Escape') { $sender.Text = $sender.Tag.text }
+        if (Save-TaskTitle $sender) { [Windows.Input.Keyboard]::ClearFocus() }
+    })
+    [void]$row.Children.Add($box)
+}
+
+# Clicking a non-focusable area should finish editing too.
+$window.Add_PreviewMouseDown({
+    param($sender, $e)
+    $box = $script:activeTitle
+    if (-not $box -or $box -eq $e.OriginalSource) { return }
+    if ($e.OriginalSource -isnot [Windows.Media.Visual] -or -not $box.IsAncestorOf($e.OriginalSource)) {
+        if (Save-TaskTitle $box) { [Windows.Input.Keyboard]::ClearFocus() }
+        else { $e.Handled = $true }
+    }
+})
+$window.Add_Closing({
+    param($sender, $e)
+    if (-not (Save-TaskTitle $script:activeTitle)) { $e.Cancel = $true }
+})
+
 # ================= 事件处理（共用，通过 Tag 区分对象） =================
 $onTaskToggle = {
     param($s, $e)
@@ -644,7 +783,11 @@ function Invoke-TaskTransfer($key, [object[]]$tasks, $destination, $label) {
     }
     if ($destination -in 'today','copyToday') { $script:currentDate = $to }
     Render-AllTasks
-    $notice.Child.Text = "已$label"
+    Show-Notice "已$label"
+}
+
+function Show-Notice($message) {
+    $notice.Child.Text = $message
     $notice.Visibility = 'Visible'
     $noticeTimer.Stop()
     $noticeTimer.Start()
@@ -1043,29 +1186,36 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
         $row = New-Object System.Windows.Controls.DockPanel
         $row.Margin = '0,6,0,3'
 
-        $del = New-SmallButton 'x' '删除任务'
-        $del.Tag = $tag
-        $del.Add_Click($onDeleteTask)
-        [System.Windows.Controls.DockPanel]::SetDock($del, 'Right')
-        [void]$row.Children.Add($del)
-
+        $actions = [Windows.Controls.Primitives.UniformGrid]::new()
+        $actions.VerticalAlignment = 'Top'
+        $actions.Columns = 1
+        [Windows.Controls.DockPanel]::SetDock($actions, 'Right')
+        [void]$row.Children.Add($actions)
         if (-not $archived) {
-            $move = New-TransferButton $tag
-            [System.Windows.Controls.DockPanel]::SetDock($move, 'Right')
-            [void]$row.Children.Add($move)
+            $actions.Columns = 4
+            $row.Tag = $actions
+            $row.Add_SizeChanged({
+                param($sender, $e)
+                if ($e.WidthChanged) {
+                    # Keep room for a readable title in a narrow sticky note.
+                    $sender.Tag.Columns = if ($e.NewSize.Width -lt 270) { 2 } else { 4 }
+                }
+            })
+            $subBtn = New-SmallButton '子' '添加子任务'
+            $subBtn.Tag = $tag
+            $subBtn.Add_Click($onAddSub)
+            [void]$actions.Children.Add($subBtn)
 
             $editBtn = New-SmallButton '改' '编辑任务'
             $editBtn.Tag = $tag
             $editBtn.Add_Click($onEditTask)
-            [System.Windows.Controls.DockPanel]::SetDock($editBtn, 'Right')
-            [void]$row.Children.Add($editBtn)
-
-            $subBtn = New-SmallButton '子' '添加子任务'
-            $subBtn.Tag = $tag
-            $subBtn.Add_Click($onAddSub)
-            [System.Windows.Controls.DockPanel]::SetDock($subBtn, 'Right')
-            [void]$row.Children.Add($subBtn)
+            [void]$actions.Children.Add($editBtn)
+            [void]$actions.Children.Add((New-TransferButton $tag))
         }
+        $del = New-SmallButton 'x' '删除任务'
+        $del.Tag = $tag
+        $del.Add_Click($onDeleteTask)
+        [void]$actions.Children.Add($del)
         Add-UpdateBubble $row $task $archived
 
         $badge = New-Object System.Windows.Controls.TextBlock
@@ -1077,20 +1227,7 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
         [System.Windows.Controls.DockPanel]::SetDock($badge, 'Right')
         [void]$row.Children.Add($badge)
 
-        $cb = New-Object System.Windows.Controls.CheckBox
-        $cb.VerticalAlignment = 'Top'
-        $cb.MinHeight = 23
-        $cb.VerticalContentAlignment = 'Center'
-        $cb.Tag = $tag
-        $cb.Content = New-StyledText $task.text ([bool]$task.done)
-        $cb.IsChecked = [bool]$task.done
-        if ($archived) {
-            $cb.IsEnabled = $false
-        } else {
-            $cb.Add_Checked($onTaskToggle)
-            $cb.Add_Unchecked($onTaskToggle)
-        }
-        [void]$row.Children.Add($cb)
+        Add-TaskTitle $row $tag $archived
 
         [void]$block.Children.Add($row)
         if (-not $isUndated -and $task.carry) {
@@ -1132,20 +1269,7 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
             }
             Add-UpdateBubble $srow $sub $archived
 
-            $scb = New-Object System.Windows.Controls.CheckBox
-            $scb.VerticalAlignment = 'Top'
-            $scb.MinHeight = 23
-            $scb.VerticalContentAlignment = 'Center'
-            $scb.Tag = @{ Task = $task; Sub = $sub; Key = $listKey }
-            $scb.Content = New-StyledText $sub.text ([bool]$sub.done)
-            $scb.IsChecked = [bool]$sub.done
-            if ($archived) {
-                $scb.IsEnabled = $false
-            } else {
-                $scb.Add_Checked($onSubToggle)
-                $scb.Add_Unchecked($onSubToggle)
-            }
-            [void]$srow.Children.Add($scb)
+            Add-TaskTitle $srow @{ Task = $task; Sub = $sub; Key = $listKey } $archived
 
             [void]$block.Children.Add($srow)
             Add-UpdateDetails $block $sub 46 $archived
@@ -1344,6 +1468,7 @@ $HideDone.Add_Click({
 })
 
 function Open-Today {
+    if (-not (Save-TaskTitle $script:activeTitle)) { return }
     Close-TaskSelection
     $window.FindName('Tabs').SelectedIndex = 0
     $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
@@ -1360,6 +1485,10 @@ $script:calendarDay = ''
 $script:retryAfter = [datetime]::MinValue
 function Sync-Calendar([string]$today) {
     if ($script:calendarDay -eq $today -or [datetime]::Now -lt $script:retryAfter) { return }
+    if (-not (Save-TaskTitle $script:activeTitle)) {
+        $script:retryAfter = [datetime]::Now.AddMinutes(1)
+        return
+    }
     if ($script:batch -and $script:batch.Key -notin $TodoKey,$OngoingKey) { Close-TaskSelection }
     try {
         Invoke-DailyCarry $today
