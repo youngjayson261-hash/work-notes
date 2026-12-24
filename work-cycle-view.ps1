@@ -46,9 +46,9 @@ function New-CycleCard($panel, $fill = '#F3F7FD') {
     return $card.Child
 }
 
-function Set-RoleBadge($button,$role,$description,[switch]$Picker) {
+function Set-RoleBadge($button,$role,$description,[switch]$Picker, $GoalId='') {
     if (-not $script:cycleLabels.ContainsKey([string]$role)) { $role = 'loose' }
-    $button.Content = $script:cycleLabels[$role]
+    $button.Content = Get-RoleCaption (Get-WorkCycle) $GoalId $role
     if ($Picker) { $button.Content += ' ▾' }
     $button.Foreground = $script:cycleColors[$role][0]
     $button.Background = $script:cycleColors[$role][1]
@@ -61,7 +61,7 @@ function Open-LinkMenu($button, $key, [object[]]$items, $page = $null) {
     $menu.FontFamily = $window.FontFamily
     $menu.FontSize = 13
     foreach ($link in (Get-CycleLinks $cycle)) {
-        $label = $script:cycleLabels[$link.role] + ' · ' + $link.name
+        $label = (Get-RoleCaption $cycle $link.id $link.role) + ' · ' + $link.name
         $tag = @{ key=$key; items=$items; link=$link; page=$page }
         Add-TaskMenuAction $menu $label $tag {
             param($sender,$e)
@@ -107,7 +107,7 @@ function Update-GoalPicker($page) {
         $pick.Tag = if ($g) { @{ id=$g.id; role='main'; auto=$true } } else { @{ id=''; role='loose'; auto=$true } }
     }
     $desc = if ($g) { '关联目标 · ' + $g.title } else { '选择要关联的周期目标' }
-    Set-RoleBadge $pick $pick.Tag.role $desc -Picker
+    Set-RoleBadge $pick $pick.Tag.role $desc -Picker -GoalId $pick.Tag.id
 }
 
 function Add-GoalBadge($row, $tag, $archived) {
@@ -129,10 +129,86 @@ function Add-GoalBadge($row, $tag, $archived) {
         $button.Content = '跨期'
     } else {
         $tip = if ($g) { $g.title + ' · 更改关联' } else { '关联周期目标' }
-        Set-RoleBadge $button $t.goalRole $tip
+        Set-RoleBadge $button $t.goalRole $tip -GoalId $t.goalId
     }
     [Windows.Controls.DockPanel]::SetDock($button,'Right')
     [void]$row.Children.Add($button)
+}
+
+# A point is a separate editor, so a pasted paragraph or multi-line citation stays together.
+function Update-PointNumbers($panel) {
+    for ($i = 0; $i -lt $panel.Children.Count; $i++) {
+        $row = $panel.Children[$i]
+        $row.FindName('Number').Text = [string]($i + 1)
+        [Windows.Automation.AutomationProperties]::SetName($row.FindName('Body'),"$($panel.Tag.Label)第 $($i + 1) 点")
+        $row.FindName('Remove').Visibility = if ($panel.Tag.Locked -or $panel.Children.Count -le 1) { 'Collapsed' } else { 'Visible' }
+    }
+}
+
+function Remove-PointEditor($row) {
+    $panel = $row.Parent
+    if ($panel.Tag.Locked -or $panel.Children.Count -le 1) { return }
+    $index = $panel.Children.IndexOf($row)
+    $panel.Children.Remove($row)
+    Update-PointNumbers $panel
+    $previous = $panel.Children[[math]::Max(0,$index - 1)].FindName('Body')
+    [void]$previous.Focus()
+    $previous.CaretIndex = $previous.Text.Length
+}
+
+function Add-PointEditor($panel, [string]$text = '', [int]$index = -1, [switch]$Focus) {
+    $row = $panel.Tag.Template.LoadContent()
+    $box = $row.FindName('Body')
+    $box.Text = $text
+    $box.IsReadOnly = $panel.Tag.Locked
+    $row.FindName('Remove').Add_Click({ param($sender,$e) Remove-PointEditor $sender.Parent })
+    $box.Add_PreviewKeyDown({
+        param($sender,$e)
+        if ($sender.IsReadOnly -or [Windows.Input.Keyboard]::Modifiers -ne [Windows.Input.ModifierKeys]::None) { return }
+        $row = $sender.Parent
+        $panel = $row.Parent
+        if ($e.Key -eq 'Return') {
+            $e.Handled = $true
+            $pos = $sender.SelectionStart
+            if (-not $sender.Text.Trim()) { return }
+            $rest = $sender.Text.Substring($pos + $sender.SelectionLength)
+            $sender.Text = $sender.Text.Substring(0,$pos)
+            Add-PointEditor $panel $rest ($panel.Children.IndexOf($row) + 1) -Focus
+        } elseif ($e.Key -eq 'Back' -and -not $sender.Text -and $panel.Children.Count -gt 1) {
+            $e.Handled = $true
+            Remove-PointEditor $row
+        }
+    })
+    if ($index -lt 0) { $index = $panel.Children.Count }
+    $panel.Children.Insert($index,$row)
+    if ($Focus) {
+        Update-PointNumbers $panel
+        [void]$box.Focus()
+        $box.BringIntoView()
+    }
+}
+
+function Initialize-PointEditors($dialog, $goal, $field, $label, [bool]$locked) {
+    $panel = $dialog.FindName($field)
+    $panel.Tag = @{ Label=$label; Locked=$locked; Template=$dialog.Resources['PointEditor'] }
+    $button = $dialog.FindName('Add' + $field)
+    $button.Tag = $panel
+    if ($locked) { $button.Visibility = 'Collapsed' }
+    $button.Add_Click({
+        param($sender,$e)
+        $panel = $sender.Tag
+        Add-PointEditor $panel -Focus
+    })
+    foreach ($point in (Get-ContributionPoints $goal $field)) { Add-PointEditor $panel $point }
+    if (-not $panel.Children.Count) { Add-PointEditor $panel }
+    Update-PointNumbers $panel
+}
+
+function Read-PointEditors($panel) {
+    foreach ($row in $panel.Children) {
+        $value = $row.FindName('Body').Text
+        if (-not [string]::IsNullOrWhiteSpace($value)) { $value }
+    }
 }
 
 function Edit-CycleGoal($cycle, $goal, [switch]$Actual, $Source = $null) {
@@ -143,12 +219,29 @@ function Edit-CycleGoal($cycle, $goal, [switch]$Actual, $Source = $null) {
         }
     }
     [xml]$markup = @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="424"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="480"
         SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         FontFamily="Microsoft YaHei" FontSize="14" Foreground="#1D2F4A" ShowInTaskbar="False">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="20,16">
-            <DockPanel Margin="0,0,0,12">
+    <Window.Resources>
+        <DataTemplate x:Key="PointEditor">
+            <DockPanel Margin="0,0,0,7" LastChildFill="True">
+                <Border DockPanel.Dock="Left" Margin="0,6,8,0" Width="23" Height="23" Background="#E9F2FF"
+                        CornerRadius="7" VerticalAlignment="Top">
+                    <TextBlock Name="Number" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="12" FontWeight="Bold" Foreground="#285FC0"/>
+                </Border>
+                <Button Name="Remove" DockPanel.Dock="Right" Content="×" Foreground="#657B99"
+                        Width="25" Height="27" Margin="4,3,0,0" VerticalAlignment="Top"
+                        FontSize="16" ToolTip="移除这一点，保存后生效" AutomationProperties.Name="移除这一点"/>
+                <TextBox Name="Body" BorderBrush="#CADCF1" Padding="7,6" MinHeight="34" MaxLines="5"
+                         VerticalScrollBarVisibility="Auto" AcceptsReturn="True" TextWrapping="Wrap"/>
+            </DockPanel>
+        </DataTemplate>
+    </Window.Resources>
+    <DockPanel Margin="20,16">
+        <StackPanel DockPanel.Dock="Top">
+            <DockPanel Margin="0,0,0,13">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <RadioButton Name="Main" Content="主线" GroupName="Kind" Margin="12,3"/>
                     <RadioButton Name="Growth" Content="个人成长" GroupName="Kind" Margin="4,3"/>
@@ -156,22 +249,36 @@ function Edit-CycleGoal($cycle, $goal, [switch]$Actual, $Source = $null) {
                 <TextBlock Name="Range" Foreground="#285FC0" VerticalAlignment="Center"/>
             </DockPanel>
             <TextBlock Text="目标" FontWeight="Bold"/>
-            <TextBox Name="NameBox" Padding="7" BorderBrush="#CADCF1" Margin="0,5,0,13" MaxLength="100"/>
-            <TextBlock Text="预期贡献" FontWeight="Bold"/>
-            <TextBlock FontSize="12" Foreground="#596F8D" Text="下次组会前，希望交付什么结果？" Margin="0,2,0,2"/>
-            <TextBox Name="Expected" Padding="7" AcceptsReturn="True" TextWrapping="Wrap" MinLines="3" MaxLines="5"
-                     VerticalScrollBarVisibility="Auto" BorderBrush="#CADCF1" Margin="0,5,0,13"/>
-            <TextBlock Text="实际贡献" FontWeight="Bold"/>
-            <TextBlock FontSize="12" Foreground="#596F8D" Text="可以留空，后续从进展引用再改写。" Margin="0,2,0,2"/>
-            <TextBox Name="Actual" Padding="7" AcceptsReturn="True" TextWrapping="Wrap" MinLines="4" MaxLines="7"
-                     VerticalScrollBarVisibility="Auto" BorderBrush="#CADCF1" Margin="0,5,0,10"/>
-            <TextBlock Name="ErrorText" TextWrapping="Wrap" Foreground="#A1343F"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                <Button Name="Cancel" Width="75" Height="33" Content="取消" IsCancel="True" Margin="0,0,10,0"/>
-                <Button Name="Save" Width="98" Height="33" Content="保存目标" Background="#D9E9FF"/>
-            </StackPanel>
+            <TextBox Name="NameBox" Padding="7" BorderBrush="#CADCF1" Margin="0,6,0,6" MaxLength="100"/>
         </StackPanel>
-    </ScrollViewer>
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock Name="ErrorText" TextWrapping="Wrap" Foreground="#A1343F"/>
+            <DockPanel Margin="0,9,0,0">
+                <Button DockPanel.Dock="Right" Name="Save" Width="94" Height="33" Content="保存目标" Background="#D9E9FF"/>
+                <Button DockPanel.Dock="Right" Name="Cancel" Width="60" Height="33" Content="取消" IsCancel="True" Margin="0,0,8,0"/>
+                <TextBlock FontSize="11.5" Foreground="#596F8D" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Text="回车新增一点 · Shift+回车换行"/>
+            </DockPanel>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <DockPanel Margin="0,8,0,4">
+                    <Button Name="AddExpected" DockPanel.Dock="Right" Content="＋ 添加一点" FontSize="12"
+                            Height="27" Background="#E9F2FF" AutomationProperties.Name="添加预期贡献"/>
+                    <TextBlock Text="预期贡献" FontWeight="Bold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock FontSize="12" Foreground="#596F8D" Text="下次组会前，希望交付哪些结果？" Margin="0,0,0,8"/>
+                <StackPanel Name="Expected"/>
+                <DockPanel Margin="0,9,0,4">
+                    <Button Name="AddActual" DockPanel.Dock="Right" Content="＋ 添加一点" FontSize="12"
+                            Height="27" Background="#E9F2FF" AutomationProperties.Name="添加实际贡献"/>
+                    <TextBlock Text="实际贡献" FontWeight="Bold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Name="ActualHint" FontSize="12" Foreground="#596F8D" Text="可先留空，引用进展时会自动新增一点。" Margin="0,0,0,8"/>
+                <StackPanel Name="Actual"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
 </Window>
 '@
     $dlg = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($markup))
@@ -184,11 +291,12 @@ function Edit-CycleGoal($cycle, $goal, [switch]$Actual, $Source = $null) {
     $dlg.FindName('Growth').IsChecked = $goal.kind -eq 'growth'
     $dlg.FindName('Main').IsEnabled = $dlg.FindName('Growth').IsEnabled = $new
     $dlg.FindName('NameBox').Text = $goal.title
-    $dlg.FindName('Expected').Text = $goal.expected
-    $dlg.FindName('Actual').Text = $goal.actual
-    $dlg.FindName('NameBox').IsReadOnly = $dlg.FindName('Expected').IsReadOnly = $cycle.closed
-    $dlg.FindName('Actual').IsReadOnly = $cycle.start -gt $script:cycleKey
-    foreach ($name in 'Cancel','Save') { $dlg.FindName($name).Style = $window.FindResource([Windows.Controls.Button]) }
+    $dlg.Resources.Add([Windows.Controls.Button],$window.FindResource([Windows.Controls.Button]))
+    $dlg.FindName('NameBox').IsReadOnly = $cycle.closed
+    $future = $cycle.start -gt $script:cycleKey
+    Initialize-PointEditors $dlg $goal 'Expected' '预期贡献' $cycle.closed
+    Initialize-PointEditors $dlg $goal 'Actual' '实际贡献' $future
+    if ($future) { $dlg.FindName('ActualHint').Text = '本周期开始后可填写实际贡献。' }
     $dlg.FindName('Save').Add_Click({
         param($sender,$e)
         $d = [Windows.Window]::GetWindow($sender)
@@ -196,14 +304,18 @@ function Edit-CycleGoal($cycle, $goal, [switch]$Actual, $Source = $null) {
         $edited.title = $d.FindName('NameBox').Text.Trim()
         if (-not $edited.title) { $d.FindName('ErrorText').Text = '先写一下目标名称。'; return }
         $edited.kind = if ($d.FindName('Main').IsChecked) { 'main' } else { 'growth' }
-        $edited.expected = $d.FindName('Expected').Text.Trim()
-        $edited.actual = $d.FindName('Actual').Text.Trim()
+        foreach ($field in 'Expected','Actual') {
+            $panel = $d.FindName($field)
+            if (-not $panel.Tag.Locked) { $edited.$field = @(Read-PointEditors $panel) }
+        }
         try { Set-CycleGoal $d.Tag.cycle $edited }
         catch { $d.FindName('ErrorText').Text = "未保存。$($_.Exception.Message)"; return }
         $d.DialogResult = $true
     })
-    $focus = if ($Actual) { 'Actual' } else { 'NameBox' }
-    [void]$dlg.FindName($focus).Focus()
+    if ($Actual -or $cycle.closed) {
+        $first = $dlg.FindName('Actual').Children[0].FindName('Body')
+        $first.Add_Loaded({ param($sender,$e) [void]$sender.Focus(); $sender.BringIntoView() })
+    } else { [void]$dlg.FindName('NameBox').Focus() }
     if ($dlg.ShowDialog()) {
         $msg = '目标已保存'
         if ($Source) {
@@ -260,6 +372,7 @@ function Hide-MeetingPane {
         $window.Width = $script:normalSize.Width
         $window.Left = $script:normalSize.Left
     }
+    Update-CycleHero
 }
 
 function Show-MeetingPane {
@@ -283,17 +396,23 @@ function Show-MeetingPane {
 
 function Get-CycleHint {
     $cycle = Get-WorkCycle
-    $g = Get-FocusGoal $cycle
-    if (-not $g) {
+    $mains = @(Get-MainGoals $cycle)
+    if (-not $mains.Count) {
         if ($cycleTab.IsSelected) { return '林哥，先定下这次组会前的主线吧！' }
         return
     }
-    $stat = Get-GoalStats $cycle $g
-    if ($stat.Today.Count) { return '林哥，今天先推进「' + $stat.Today[0].title + '」吧！' }
-    if ($stat.Pending.Count) { return '林哥，主线还有待安排的步骤，挑一个排到今天吧。' }
-    if (-not $stat.Total) { return '林哥，把主线拆成今天能完成的一步吧。' }
-    if ($stat.Done -eq $stat.Total) { return '林哥，主线步骤完成啦，核对一下实际贡献吧！' }
-    return '林哥，看看本期目标还有哪些步骤。'
+    $todo = ''
+    foreach ($goal in $mains) {
+        $stat = Get-GoalStats $cycle $goal
+        $label = Get-RoleCaption $cycle $goal.id 'main'
+        if ($stat.Today.Count) { return "林哥，今天先推进$label 的「$($stat.Today[0].title)」吧！" }
+        if ($todo) { continue }
+        if ($stat.Pending.Count) { $todo = "林哥，$label 还有待安排的步骤，挑一个排到今天吧。" }
+        elseif (-not $stat.Total) { $todo = "林哥，把$label 拆成今天能完成的一步吧。" }
+        elseif ($stat.Done -lt $stat.Total) { $todo = "林哥，看看$label 还有哪些步骤吧。" }
+    }
+    if ($todo) { return $todo }
+    return '林哥，主线步骤完成啦，核对一下实际贡献吧！'
 }
 
 function New-ScheduleButton($entry) {
@@ -306,13 +425,80 @@ function New-ScheduleButton($entry) {
     return $btn
 }
 
+function Add-MainSummary($panel, $cycle, $g, $compact, $multiple, $short) {
+    $stat = Get-GoalStats $cycle $g
+    $label = Get-RoleCaption $cycle $g.id 'main'
+    $heading = [Windows.Controls.DockPanel]::new()
+    $pick = New-CycleButton $label $g {
+        param($sender,$e)
+        $DailyPage.InputGoal.Tag = @{ id=$sender.Tag.id; role='main' }
+        Update-GoalPicker $DailyPage
+        [void]$DailyPage.InputBox.Focus()
+        Show-Notice ('新事项将关联「' + $sender.Tag.title + '」')
+    } '#DBEAFF'
+    $pick.Padding = '6,2'
+    $pick.MinHeight = 22
+    $pick.FontSize = 11.5
+    $pick.Margin = '0,0,6,0'
+    $pick.ToolTip = '点此在下方添加「' + $g.title + '」的今日事项'
+    [void]$heading.Children.Add($pick)
+    $title = New-CycleText $g.title 14 '#1D2F4A' -Bold
+    $title.TextWrapping = 'NoWrap'
+    $title.TextTrimming = 'CharacterEllipsis'
+    $title.ToolTip = $g.title
+    $title.Margin = '0,0,6,0'
+    [void]$heading.Children.Add($title)
+
+    $meter = [Windows.Controls.StackPanel]::new()
+    $meter.Orientation = 'Horizontal'
+    $meter.VerticalAlignment = 'Center'
+    $meter.ToolTip = "已完成 $($stat.Done) 步 · 今天做 $($stat.Today.Count) 步 · 待安排 $($stat.Pending.Count) 步"
+    $bar = [Windows.Controls.ProgressBar]::new()
+    $bar.Template = $DailyPage.Progress.Template
+    $bar.Margin = '0,0,7,0'
+    $bar.Maximum = [math]::Max($stat.Total,1)
+    $bar.Value = $stat.Done
+    $bar.Height = 5
+    $bar.Width = 48
+    $bar.VerticalAlignment = 'Center'
+    if (($window.Width - $taskTabs.Margin.Right) -ge 390) { [void]$meter.Children.Add($bar) }
+    [void]$meter.Children.Add((New-CycleText "$($stat.Done) / $($stat.Total) 步" 11.5 '#285FC0'))
+    Add-CycleRow $panel $heading $meter '0,4,3,3'
+    if ($compact) { return }
+
+    $expected = Format-Contribution $g 'expected'
+    if (-not $expected) { $expected = '在周期目标中填写预期贡献' }
+    $summary = $expected -replace '\r\n?|\n','   '
+    $info = New-CycleText "预期  $summary" 12
+    $info.ToolTip = $expected
+    $info.TextTrimming = 'CharacterEllipsis'
+    $info.Margin = '1,0,3,2'
+    if ($multiple) { $info.TextWrapping = 'NoWrap' }
+    else { $info.MaxHeight = 38 }
+    if (-not $short -or ($stat.Total -gt 0 -and -not $stat.Pending.Count)) {
+        [void]$panel.Children.Add($info)
+    } else { $title.ToolTip = $g.title + [Environment]::NewLine + $expected }
+    if ($stat.Pending.Count) {
+        $next = $stat.Pending[0]
+        $hint = New-CycleText ('待安排 · ' + $next.title) 12
+        $hint.TextWrapping = 'NoWrap'
+        $hint.TextTrimming = 'CharacterEllipsis'
+        $hint.ToolTip = $next.title
+        Add-CycleRow $panel $hint (New-ScheduleButton $next) '0,1,3,1'
+    } elseif (-not $stat.Total) {
+        $link = New-CycleButton '＋ 添加步骤' $g { param($sender,$e) Add-GoalStep $sender.Tag } '#DBEAFF'
+        Add-CycleRow $panel (New-CycleText '还没有主线步骤' 12) $link '0,1,3,1'
+    }
+}
+
 function Update-CycleHero {
+    $offset = 0
+    if ($DailyPage.Hero.Content) { $offset = $DailyPage.Hero.Content.Tag.VerticalOffset }
     $DailyPage.Hero.Content = $null
     $height = if ($window.ActualHeight) { $window.ActualHeight } else { $window.Height }
-    if ($height -lt 440) { return }
-    if ($script:currentDate -ne $script:calendarDay -or -not $script:cycleKey) { return }
+    if ($height -lt 440 -or $script:currentDate -ne $script:calendarDay -or -not $script:cycleKey) { return }
     $cycle = Get-WorkCycle
-    $g = Get-FocusGoal $cycle
+    $mains = @(Get-MainGoals $cycle)
     $end = Get-CycleDate $cycle.start 1
     $days = ($end - [datetime]::Today).Days
     $when = if ($days -eq 0) { '今天组会' } elseif ($days -eq 1) { '明天组会' } else { "距组会 $days 天" }
@@ -320,7 +506,7 @@ function Update-CycleHero {
     $root = [Windows.Controls.StackPanel]::new()
     $DailyPage.Hero.Content = $root
     $body = New-CycleCard $root '#EDF4FF'
-    if (-not $g) {
+    if (-not $mains.Count) {
         $new = New-CycleButton '＋ 定主线' $null { Edit-CycleGoal (Get-WorkCycle) $null } '#D9E9FF'
         $left = New-CycleButton "本期目标 · $range  ›" $null { Open-CyclePage }
         $left.Padding = '0'
@@ -329,64 +515,56 @@ function Update-CycleHero {
         Add-CycleRow $body $left $new '0'
         return
     }
-    $stat = Get-GoalStats $cycle $g
     $top = New-CycleButton "本期主线 · $range  ›" $null { Open-CyclePage }
     $top.Padding = '0'
     $top.HorizontalAlignment = 'Left'
     $top.FontWeight = 'Bold'
+    $top.ToolTip = '打开周期目标 · ' + (Format-CycleDate $end) + ' ' + (Get-MeetingTime) + ' 组会'
     $right = [Windows.Controls.StackPanel]::new()
     $right.Orientation = 'Horizontal'
-    $deadline = New-CycleText $when 11.5 '#925518'
-    $deadline.ToolTip = (Format-CycleDate $end) + ' ' + (Get-MeetingTime)
-    [void]$right.Children.Add($deadline)
-    $glyph = if ($script:cycleFolded) { '﹀' } else { '︿' }
-    $fold = New-CycleButton $glyph $null { $script:cycleFolded = -not $script:cycleFolded; Update-CycleHero }
-    $fold.ToolTip = if ($script:cycleFolded) { '展开主线' } else { '收起主线' }
-    [void]$right.Children.Add($fold)
-    Add-CycleRow $body $top $right '0'
-    $title = New-CycleText $g.title 15 '#1D2F4A' -Bold
-    $title.TextWrapping = 'NoWrap'
-    $title.TextTrimming = 'CharacterEllipsis'
-    $title.ToolTip = $g.title
-    $title.Margin = '0,2,4,3'
-    if ($script:cycleFolded -or $height -lt 534) {
-        if ($height -lt 534) { $fold.Visibility = 'Collapsed' }
-        Add-CycleRow $body $title (New-CycleText "$($stat.Done) / $($stat.Total)" 12 '#285FC0') '0'
-        return
+    if (($window.Width - $taskTabs.Margin.Right) -ge 424) {
+        $deadline = New-CycleText $when 11.5 '#925518'
+        $deadline.Margin = '0,0,4,0'
+        $deadline.ToolTip = (Format-CycleDate $end) + ' ' + (Get-MeetingTime)
+        [void]$right.Children.Add($deadline)
     }
-    [void]$body.Children.Add($title)
-    $expected = if ($g.expected) { $g.expected } else { '点击「周期目标」填写预期贡献' }
-    $info = New-CycleText "预期贡献  $expected" 12.5
-    $info.MaxHeight = 39
-    $info.TextTrimming = 'CharacterEllipsis'
-    $info.ToolTip = $expected
-    [void]$body.Children.Add($info)
-    $meter = [Windows.Controls.DockPanel]::new()
-    $counter = New-CycleText "主线步骤 $($stat.Done) / $($stat.Total)" 12 '#285FC0'
-    [void]$meter.Children.Add($counter)
-    $bar = [Windows.Controls.ProgressBar]::new()
-    $bar.Template = $DailyPage.Progress.Template
-    $bar.Margin = '9,0,10,0'
-    $bar.Maximum = [math]::Max($stat.Total,1)
-    $bar.Value = $stat.Done
-    $bar.Height = 6
-    $bar.MaxWidth = 140
-    $bar.VerticalAlignment = 'Center'
-    [void]$meter.Children.Add($bar)
-    $meeting = New-CycleButton '晨会稿  ›' $null { Show-MeetingPane } '#DBEAFF'
+    $new = New-CycleButton '＋' $null { Edit-CycleGoal (Get-WorkCycle) $null }
+    $new.FontSize = 15
+    $new.Padding = '4,0'
+    $new.ToolTip = '新增周期目标'
+    [Windows.Automation.AutomationProperties]::SetName($new,'新增周期目标')
+    [void]$right.Children.Add($new)
+    $meeting = New-CycleButton '晨会稿' $null { Show-MeetingPane } '#DBEAFF'
     $meeting.ToolTip = '查看预期贡献，引用进展，整理实际贡献'
-    Add-CycleRow $body $meter $meeting '0,5,0,0'
-    if ($stat.Pending.Count) {
-        $next = $stat.Pending[0]
-        $hint = New-CycleText ('待安排 · ' + $next.title) 12
-        $hint.TextWrapping = 'NoWrap'
-        $hint.TextTrimming = 'CharacterEllipsis'
-        $hint.ToolTip = $next.title
-        Add-CycleRow $body $hint (New-ScheduleButton $next) '0,4,0,0'
-    } elseif ($stat.Total -eq 0) {
-        $link = New-CycleButton '＋ 添加主线步骤' $g { param($sender,$e) Add-GoalStep $sender.Tag } '#DBEAFF'
-        Add-CycleRow $body (New-CycleText '还没有主线步骤' 12) $link
+    [void]$right.Children.Add($meeting)
+    if ($height -ge 558) {
+        $glyph = if ($script:cycleFolded) { '﹀' } else { '︿' }
+        $fold = New-CycleButton $glyph $null { $script:cycleFolded = -not $script:cycleFolded; Update-CycleHero }
+        $fold.ToolTip = if ($script:cycleFolded) { '展开主线明细' } else { '只显示标题和进度' }
+        [void]$right.Children.Add($fold)
     }
+    Add-CycleRow $body $top $right '0,0,0,2'
+
+    # Keep room for today's list and its input even with many simultaneous goals.
+    $scroll = [Windows.Controls.ScrollViewer]::new()
+    $scroll.VerticalScrollBarVisibility = 'Auto'
+    $scroll.HorizontalScrollBarVisibility = 'Disabled'
+    $scroll.MaxHeight = [math]::Max(38.0,[math]::Min(330.0,($height - 360) * .60))
+    $scroll.Content = [Windows.Controls.StackPanel]::new()
+    $root.Tag = $scroll
+    [void]$body.Children.Add($scroll)
+    $compact = $script:cycleFolded -or $height -lt 558
+    foreach ($g in $mains) {
+        if ($scroll.Content.Children.Count) {
+            $divider = [Windows.Controls.Border]::new()
+            $divider.Height = 1
+            $divider.Background = '#D9E6FA'
+            $divider.Margin = '0,3,4,1'
+            [void]$scroll.Content.Children.Add($divider)
+        }
+        Add-MainSummary $scroll.Content $cycle $g $compact ($mains.Count -gt 1) ($height -lt 650 -and $mains.Count -gt 1)
+    }
+    if ($offset -gt 0) { $scroll.ScrollToVerticalOffset($offset) }
 }
 
 function Add-GoalStep($goal) {
@@ -403,7 +581,7 @@ function Add-GoalCard($panel, $cycle, $goal) {
     $kind = $goal.kind
     $card = New-CycleCard $panel
     $tag = @{ cycle=$cycle; goal=$goal }
-    $label = $script:cycleLabels[$kind]
+    $label = Get-RoleCaption $cycle $goal.id $kind
     $focused = (Get-FocusGoal $cycle).id -eq $goal.id
     if ($focused) { $label += ' · 置顶' }
     $head = New-CycleText "$label   $($goal.title)" 14 $script:cycleColors[$kind][0] -Bold
@@ -411,9 +589,13 @@ function Add-GoalCard($panel, $cycle, $goal) {
     Add-CycleRow $card $head $edit
     foreach ($field in 'expected','actual') {
         $name = if ($field -eq 'expected') { '预期贡献' } else { '实际贡献' }
-        $value = if ($goal.$field) { $goal.$field } else { '待填写' }
-        $line = New-CycleText "$name   $value" 12.5
-        $line.Margin = '0,1,0,4'
+        $value = Format-Contribution $goal $field
+        if (-not $value) { $value = '待填写' }
+        $caption = New-CycleText $name 12 '#425D80' -Bold
+        $caption.Margin = '0,4,0,2'
+        [void]$card.Children.Add($caption)
+        $line = New-CycleText $value 12.5
+        $line.Margin = '0,0,0,4'
         [void]$card.Children.Add($line)
     }
     $progress = "$($script:cycleLabels[$kind])步骤 $($stat.Done) / $($stat.Total)"
@@ -448,6 +630,7 @@ function Add-GoalCard($panel, $cycle, $goal) {
             $next.focus = $b.Tag.goal.id
             try { Set-WorkCycle $next } catch { Show-Notice '置顶未保存，请重试'; return }
             $DailyPage.InputGoal.Tag = $null
+            $DailyPage.Hero.Content = $null
             Update-CycleViews
         }))
     }
@@ -484,7 +667,7 @@ function Add-ProgressQuote($panel, $task, $update, $control, [switch]$Preview) {
     if (-not $g) { return }
     $tag = @{ start=$script:cycleKey; id=$g.id; text=$update.text }
     Add-TaskMenuAction $control.ContextMenu '引用到实际贡献' $tag $onQuoteProgress
-    $quoted = $g.actual.Contains($update.text)
+    $quoted = Test-QuotedProgress $g $update.text
     $label = if ($quoted) { '已引用' } elseif ($Preview) { '引用' } else { '引用到实际贡献' }
     $quote = New-CycleButton $label $tag $onQuoteProgress
     $quote.IsEnabled = -not $quoted
@@ -546,21 +729,23 @@ function Render-MeetingReport($panel, $cycle) {
         $card = New-CycleCard $panel $fill
         $title = if ($g.kind -eq 'growth') { '个人成长 · ' + $g.title } else { $g.title }
         [void]$card.Children.Add((New-CycleText $title 14 '#1D2F4A' -Bold))
-        $expect = if ($g.expected) { $g.expected } else { '待填写' }
-        $note = New-CycleText "预期贡献   $expect" 12
+        $expect = Format-Contribution $g 'expected'
+        if (-not $expect) { $expect = '待填写' }
+        $note = New-CycleText ('预期贡献' + [Environment]::NewLine + $expect) 12
         $note.Margin = '0,7,0,0'
         [void]$card.Children.Add($note)
         $edit = New-CycleButton '编辑' @{cycle=$cycle;goal=$g} {
             param($b,$e) Edit-CycleGoal $b.Tag.cycle $b.Tag.goal -Actual
         } '#E6F0FF'
         Add-CycleRow $card (New-CycleText '实际贡献' 12.5 '#285FC0' -Bold) $edit '0,9,0,2'
-        $text = if ($g.actual) { $g.actual } else { '还没有记录' }
+        $text = Format-Contribution $g 'actual'
+        if (-not $text) { $text = '还没有记录' }
         $actual = New-UpdateHistoryText $text
         $actual.FontSize = 13
         $actual.Foreground = '#1D2F4A'
         [void]$card.Children.Add($actual)
         $quotes = @(foreach ($r in (Get-GoalRows $cycle $g -WithProgress)) {
-            foreach ($q in $r.quotes) { if ($q.text -and -not $g.actual.Contains($q.text)) { $q } }
+            foreach ($q in $r.quotes) { if ($q.text -and -not (Test-QuotedProgress $g $q.text)) { $q } }
         })
         if ($quotes.Count) {
             $hint = New-CycleText '本期可引用的进展' 12 '#596F8D' -Bold
@@ -662,7 +847,7 @@ function Initialize-CycleViews {
     $script:cycleTab = $window.FindName('CycleTab')
     $window.Add_SizeChanged({
         param($sender,$e)
-        if ($e.HeightChanged) { Update-CycleHero }
+        if ($e.HeightChanged -or $e.WidthChanged) { Update-CycleHero }
     })
     $window.FindName('PrevPeriod').Tag = -1
     $window.FindName('NextPeriod').Tag = 1

@@ -57,6 +57,57 @@ function Get-FocusGoal($cycle) {
     return $fallback
 }
 
+function Get-MainGoals($cycle) {
+    $focus = Get-FocusGoal $cycle
+    if (-not $focus) { return }
+    $focus
+    foreach ($g in $cycle.goals) {
+        if ($g.kind -eq 'main' -and $g.id -ne $focus.id) { $g }
+    }
+}
+
+# Use creation order for the short labels. Pinning only affects the display order.
+function Get-RoleCaption($cycle, $id, $role) {
+    $label = $script:cycleLabels[$role]
+    if ($role -notin 'main','support') { return $label }
+    $mains = @($cycle.goals | Where-Object { $_.kind -eq 'main' })
+    if ($mains.Count -gt 1) {
+        for ($i = 0; $i -lt $mains.Count; $i++) {
+            if ($mains[$i].id -eq $id) { return "$label $($i + 1)" }
+        }
+    }
+    return $label
+}
+
+# Original releases stored one string. Treat it as a single point, including embedded line breaks.
+function Get-ContributionPoints($goal, [string]$field) {
+    foreach ($item in $goal.$field) {
+        if (-not [string]::IsNullOrWhiteSpace($item)) { [string]$item }
+    }
+}
+
+function Format-Contribution($goal, [string]$field, [switch]$Meeting) {
+    $i = 0
+    $lines = foreach ($point in (Get-ContributionPoints $goal $field)) {
+        $i++
+        $marker = if ($Meeting) { '  • ' } else { "$i. " }
+        $indent = ' ' * $marker.Length
+        $marker + ($point -replace '\r\n?|\n', ([Environment]::NewLine + $indent))
+    }
+    return $lines -join [Environment]::NewLine
+}
+
+function Test-QuotedProgress($goal, [string]$text) {
+    $line = $text.Trim()
+    if (-not $line) { return $false }
+    foreach ($point in (Get-ContributionPoints $goal 'actual')) {
+        if ($point.Trim() -ceq $line) { return $true }
+    }
+    # Earlier versions appended each citation to the same multiline field.
+    if ($goal.actual -is [string]) { return ($goal.actual -split '\r\n?|\n') -ccontains $line }
+    return $false
+}
+
 # Only replace the in-memory state after the same atomic write as a task transfer.
 function Set-WorkCycle($cycle, [hashtable]$pending = $global:notes.Clone()) {
     $others = @($pending['_cycles'] | Where-Object { $_ -and $_.start -ne $cycle.start })
@@ -213,9 +264,9 @@ function Sync-WorkCycle([datetime]$now) {
 
 function Add-GoalQuote($cycle, $goal, [string]$text) {
     $line = $text.Trim()
-    if (-not $line -or $goal.actual.Contains($line)) { return $false }
+    if (-not $line -or (Test-QuotedProgress $goal $line)) { return $false }
     $next = $goal.PSObject.Copy()
-    $next.actual = (@($goal.actual.Trim(), $line) | Where-Object { $_ }) -join [Environment]::NewLine
+    $next.actual = @(Get-ContributionPoints $goal 'actual') + @($line)
     Set-CycleGoal $cycle $next
     return $true
 }
@@ -226,10 +277,11 @@ function Get-MeetingDraft($cycle) {
     $n = 0
     foreach ($g in $cycle.goals) {
         if ($g.kind -eq 'growth' -and -not $cycle.includeGrowth) { continue }
-        if (-not $g.actual.Trim()) { continue }
+        $content = Format-Contribution $g 'actual' -Meeting
+        if (-not $content) { continue }
         $n++
         $prefix = if ($g.kind -eq 'growth') { '个人成长 · ' } else { '' }
-        $lines += @('',"$n. $prefix$($g.title)",$g.actual.Trim())
+        $lines += @('',"$n. $prefix$($g.title)",$content)
     }
     if ($n) { return $lines -join [Environment]::NewLine }
 }

@@ -112,6 +112,48 @@ try {
     $cycle = Get-WorkCycle
     Assert-Notes ($cycle.goals.Count -eq 2 -and $cycle.goals[0].actual -eq '进展内容' -and $cycle.includeGrowth) 'reload cycle and draft'
     Assert-Notes ($global:notes['_fileDomains'][0] -eq '测试' -and (Get-List $todayKey)[0].updates[0].text -eq '保留这条历史记录') 'legacy files and comments'
+    $legacyText = '旧记录第一行' + [Environment]::NewLine + '第二行不拆开'
+    $legacyGoal = [pscustomobject]@{ expected=$legacyText; actual='旧结果' }
+    $oldPoints = @(Get-ContributionPoints $legacyGoal 'expected')
+    Assert-Notes ($oldPoints.Count -eq 1 -and $oldPoints[0] -ceq $legacyText) 'legacy paragraph stays intact'
+    $secondMain = [pscustomobject]@{
+        id='demo3'; kind='main'; title='第二条主线'; snapshot=@()
+        expected=@('计划一','计划二'); actual=@('结论一','结论二')
+    }
+    Set-CycleGoal $cycle $secondMain
+    $cycle = Get-WorkCycle
+    $cycle.focus = $secondMain.id
+    Set-WorkCycle $cycle
+    Render-AllTasks
+    $ordered = @(Get-MainGoals $cycle)
+    Assert-Notes (($ordered.id -join ',') -eq 'demo3,demo1') 'pin first with all main goals present'
+    Assert-Notes ($DailyPage.InputGoal.Tag.id -eq 'demo3' -and $DailyPage.InputGoal.Content -match '主线 2') 'new default with stable main number'
+    $rows = $DailyPage.Hero.Content.Tag.Content.Children
+    $chips = @(foreach ($row in $rows) {
+        if ($row -is [Windows.Controls.DockPanel] -and $row.Children[1] -is [Windows.Controls.DockPanel]) {
+            $row.Children[1].Children[0]
+        }
+    })
+    Assert-Notes ($chips.Count -eq 2 -and $chips[0].Tag.id -eq 'demo3' -and $chips[1].Tag.id -eq 'demo1') 'both main rows visible, growth excluded'
+    Invoke-NoteButton $chips[1]
+    Assert-Notes ($DailyPage.InputGoal.Tag.id -eq 'demo1') 'pick any displayed main goal'
+    Assert-Notes ((Get-RoleCaption $cycle 'demo1' 'support') -eq '支撑 1') 'support label tracks main number'
+    Assert-Notes ((Format-Contribution $secondMain 'expected') -match '1\. 计划一\r?\n2\. 计划二') 'numbered expected points'
+    $entry = '核对两组结果' + [Environment]::NewLine + '第二行明细'
+    Assert-Notes (Add-GoalQuote $cycle $secondMain $entry) 'append multi-line citation'
+    $cycle = Get-WorkCycle
+    $updated = Get-CycleGoal $cycle 'demo3'
+    Assert-Notes ($updated.actual.Count -eq 3 -and $updated.actual[2] -ceq $entry) 'citation stays one point'
+    Assert-Notes (-not (Add-GoalQuote $cycle $updated $entry)) 'duplicate multi-line citation ignored'
+    Assert-Notes ($cycle.goals[0].actual.Count -eq 1 -and $updated.expected.Count -eq 2) 'other goal and expectations unchanged'
+    $draftText = Get-MeetingDraft $cycle
+    Assert-Notes ($draftText -notmatch '计划一|计划二' -and $draftText -match '• 结论一\r?\n  • 结论二\r?\n  • 核对两组结果') 'meeting draft preserves bullets'
+    $window.Close()
+    . $app
+    $signalTimer.Stop()
+    $cycle = Get-WorkCycle
+    $reloaded = Get-CycleGoal $cycle 'demo3'
+    Assert-Notes ($cycle.focus -eq 'demo3' -and $reloaded.expected.Count -eq 2 -and $reloaded.actual.Count -eq 3 -and $reloaded.actual[2] -ceq $entry) 'points and pin persist after restart'
     $nextDay = [datetime]::Today.AddDays(1).ToString('yyyy-MM-dd')
     Invoke-DailyCarry $nextDay
     $after = Get-GoalStats $cycle $cycle.goals[0]
@@ -127,6 +169,7 @@ try {
     Assert-Notes ($past.Total -eq 2 -and $past.Done -eq 1) 'history stays frozen after rebind'
     $json = Get-Content -LiteralPath $testFile -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-Notes ($json._cycles[0].goals[0].snapshot.Count -eq 3) 'serialized archive'
+    Assert-Notes ($json._cycles[0].goals[2].actual.Count -eq 3 -and $json._cycles[0].goals[2].expected.Count -eq 2) 'archived points preserve order and count'
     "PASS $checked checks"
 } finally {
     if ($window -and $window.IsLoaded) { $window.Close() }
