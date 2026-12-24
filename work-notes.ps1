@@ -33,11 +33,11 @@ if (Test-Path $dataFile) {
     try {
         $raw = Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         foreach ($p in $raw.PSObject.Properties) {
-            if ($p.Name -in '_files','_fileDomains') {
+            if ($p.Name -in '_files','_fileDomains','_cycles') {
                 $global:notes[$p.Name] = @($p.Value)
                 continue
             }
-            if ($p.Name -eq '_carryDate') {
+            if ($p.Name -in '_carryDate','_meetingTime') {
                 $global:notes[$p.Name] = [string]$p.Value
                 continue
             }
@@ -54,6 +54,8 @@ if (Test-Path $dataFile) {
                     done    = [bool]$item.done
                     created = [string]$item.created
                     carry   = $item.carry
+                    goalId  = [string]$item.goalId
+                    goalRole = if ($item.goalId) { [string]$item.goalRole } else { 'loose' }
                     subs    = $subs
                     updates = Copy-Updates $item
                 })
@@ -91,6 +93,8 @@ function New-TaskObj($text, $created) {
         done    = $false
         created = $created
         carry   = $null
+        goalId  = ''
+        goalRole = 'loose'
         subs    = (New-Object System.Collections.ArrayList)
         updates = (New-Object System.Collections.ArrayList)
     }
@@ -124,6 +128,8 @@ function Get-HiddenTaskCount($list) {
 # ================= 每日顺延 =================
 function Copy-DailyTask($task, [switch]$KeepSubtaskState) {
     $copy = New-TaskObj $task.text ''
+    $copy.goalId = $task.goalId
+    $copy.goalRole = $task.goalRole
     $copy.updates = Copy-Updates $task
     foreach ($sub in $task.subs) {
         [void]$copy.subs.Add([pscustomobject]@{
@@ -229,11 +235,12 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
 
 # ================= 界面 =================
 . (Join-Path $scriptDir 'work-sky.ps1')
+. (Join-Path $scriptDir 'work-cycles.ps1')
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="工作便签" Width="468" Height="672" MinWidth="290" MinHeight="360" Topmost="True"
+        Title="工作便签" Width="468" Height="750" MinWidth="328" MinHeight="360" Topmost="True"
         WindowStartupLocation="Manual" WindowStyle="None" ResizeMode="CanResize"
         Background="White" Foreground="#1D2F4A" FontFamily="Microsoft YaHei" FontSize="14"
         TextOptions.TextFormattingMode="Display">
@@ -487,9 +494,10 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                         </ListBox.ItemContainerStyle>
                     </ListBox>
                 </Border>
-                <UniformGrid x:Name="Actions" Grid.Row="2" Columns="2" Margin="0,9,0,0" Height="33">
+                <UniformGrid x:Name="Actions" Grid.Row="2" Columns="3" Margin="0,9,0,0" Height="33">
                     <Button Margin="0,0,4,0" Background="#D9E9FF" BorderBrush="#CBDCF4"/>
                     <Button Margin="4,0,0,0" Background="#EDF4FF" BorderBrush="#CBDCF4"/>
+                    <Button x:Name="BatchLink" Margin="5,0,0,0" Background="#EDF4FF" Content="关联目标 ▾"/>
                 </UniformGrid>
             </Grid>
         </DataTemplate>
@@ -501,6 +509,7 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <StackPanel Margin="0,8,0,4">
+                    <ContentControl x:Name="CycleHero" HorizontalContentAlignment="Stretch"/>
                     <DockPanel MinHeight="32" TextElement.FontSize="12.5" TextElement.FontWeight="Normal">
                         <Button x:Name="MultiBtn" DockPanel.Dock="Right" Margin="3,0,0,0"
                                 ToolTip="一次移动多条任务，保留子任务和进展" AutomationProperties.Name="多选">
@@ -556,6 +565,8 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
+                        <Button x:Name="InputGoal" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                Padding="8,4" Margin="3,0,0,0" FontSize="12" AutomationProperties.Name="新事项关联目标"/>
                         <Path Stroke="#596F8D" StrokeThickness="1.6" Data="M0 7H14 M7 0V14" VerticalAlignment="Center" Margin="0,0,7,0"/>
                         <Grid>
                             <TextBox x:Name="InputBox" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
@@ -603,9 +614,41 @@ $script:currentDate = Get-Date -Format 'yyyy-MM-dd'
                 </ControlTemplate>
             </TabControl.Template>
             <TabItem x:Name="TodayTab" Header="今日事项"/>
+            <TabItem x:Name="CycleTab" Header="周期目标">
+                <DockPanel Margin="15,9,15,12">
+                    <Border DockPanel.Dock="Top" Background="#F2F6FC" CornerRadius="12" Padding="5,6" Margin="0,0,0,5">
+                        <DockPanel>
+                            <Button x:Name="PrevPeriod" DockPanel.Dock="Left" Content="‹" FontSize="21" Width="31" ToolTip="上一个周期"/>
+                            <Button x:Name="NextPeriod" DockPanel.Dock="Right" Content="›" FontSize="21" Width="31" ToolTip="下一个周期"/>
+                            <Button x:Name="ThisPeriod" ToolTip="回到本周期" Padding="0">
+                                <StackPanel>
+                                    <TextBlock x:Name="PeriodName" FontSize="13" FontWeight="Bold" TextAlignment="Center"/>
+                                    <TextBlock x:Name="PeriodRange" FontSize="12" Foreground="#596F8D" TextAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </DockPanel>
+                    </Border>
+                    <WrapPanel x:Name="CycleActions" DockPanel.Dock="Top" Margin="0,0,0,5"/>
+                    <ScrollViewer x:Name="CycleScroll" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="GoalList" Margin="0,0,4,0"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
             <TabItem x:Name="TodoTab" Header="To Do"/>
             <TabItem x:Name="OngoingTab" Header="持续任务"/>
         </TabControl>
+        <Border x:Name="ReportPane" Grid.Row="1" Background="#F4F8FE" Margin="0" Padding="12,10,10,12"
+                HorizontalAlignment="Right" Width="338" BorderBrush="#DDE7F6" BorderThickness="1,0,0,0" Visibility="Collapsed">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" x:Name="HideReport" Content="×" FontSize="18" ToolTip="收起晨会稿"/>
+                    <TextBlock x:Name="ReportTitle" FontWeight="Bold" FontSize="15" Foreground="#285FC0" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="ReportList" Margin="0,0,4,0"/>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
         <Border x:Name="TransferNotice" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,76"
                 Background="#EF243B60" CornerRadius="10" Padding="14,8">
@@ -631,6 +674,8 @@ function New-TaskPage($tabName, $key, $prompt) {
     return @{
         Key = $key
         InputBox = $view.FindName('InputBox')
+        InputGoal = $view.FindName('InputGoal')
+        Hero = $view.FindName('CycleHero')
         AddButton = $view.FindName('AddBtn')
         MultiButton = $view.FindName('MultiBtn')
         Panel = $view.FindName('TaskList')
@@ -1046,6 +1091,11 @@ function Open-TaskSelection($source) {
             Invoke-TaskTransfer $script:batch.Key $selected $sender.Tag $sender.Content
         })
     }
+    $view.FindName('BatchLink').Add_Click({
+        param($button, $e)
+        $selected = @(foreach ($row in $script:batch.Rows.Items) { if ($row.IsSelected) { $row.Tag } })
+        Open-LinkMenu $button $script:batch.Key $selected
+    })
     $view.FindName('Cancel').Add_Click({ Close-TaskSelection })
     $view.FindName('SelectAll').Add_Click({
         $list = $script:batch.Rows
@@ -1140,6 +1190,7 @@ $onCopyText = {
 }
 
 . (Join-Path $scriptDir 'work-files.ps1')
+. (Join-Path $scriptDir 'work-cycle-view.ps1')
 
 function Add-UpdateCopyMenu($control, [string]$text) {
     $menu = [Windows.Controls.ContextMenu]::new()
@@ -1159,7 +1210,7 @@ function Add-UpdateCopyMenu($control, [string]$text) {
     $control.ContextMenu = $menu
 }
 
-function Add-UpdateDetails($block, $item, $indent, $archived) {
+function Add-UpdateDetails($block, $item, $indent, $archived, $parentTask) {
     if ($item.updates.Count) {
         $last = $item.updates[-1]
         $preview = $window.Resources['UpdatePreview'].LoadContent()
@@ -1182,10 +1233,11 @@ function Add-UpdateDetails($block, $item, $indent, $archived) {
         })
         Add-UpdateCopyMenu $summary $last.text
         Add-ProgressFileActions $summary $last.text $null
+        if (-not $archived) { Add-ProgressQuote $preview $parentTask $last $summary -Preview }
         [void]$block.Children.Add($preview)
     }
     if ($script:editingItem -eq $item) {
-        $editor = New-UpdateEditor $item $archived
+        $editor = New-UpdateEditor $item $archived $parentTask
         $editor.Margin = "$indent,5,0,6"
         [void]$block.Children.Add($editor)
     }
@@ -1200,7 +1252,7 @@ function Toggle-Updates($item) {
     Render-AllTasks
 }
 
-function New-UpdateEditor($item, $archived) {
+function New-UpdateEditor($item, $archived, $parentTask) {
     [xml]$markup = @'
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         Background="#F2F6FC" BorderBrush="#DCE7F6" BorderThickness="1" CornerRadius="9"
@@ -1241,6 +1293,7 @@ function New-UpdateEditor($item, $archived) {
         [void]$history.Children.Add($stamp)
         [void]$history.Children.Add($body)
         Add-ProgressFileActions $body $update.text $history
+        if (-not $archived) { Add-ProgressQuote $history $parentTask $update $body }
     }
     $editor.Add_PreviewKeyDown({
         param($sender, $e)
@@ -1347,6 +1400,7 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
         $row.Margin = '1,9,0,3'
         Add-TaskMenu $row $tag $archived
         Add-UpdateBubble $row $task $archived
+        Add-GoalBadge $row $tag $archived
 
         $badge = New-Object System.Windows.Controls.TextBlock
         $badge.Text = Get-ProgressText $task
@@ -1373,7 +1427,7 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
             if ($task.carry.to) { $note.ToolTip += " · 转至 $($task.carry.to)" }
             [void]$block.Children.Add($note)
         }
-        Add-UpdateDetails $block $task 28 $archived
+        Add-UpdateDetails $block $task 28 $archived $task
 
         foreach ($sub in @($task.subs.ToArray())) {
             if ($hideDone -and [bool]$sub.done) { continue }
@@ -1386,7 +1440,7 @@ function Render-TaskList($panel, $listKey, $isUndated, $hintText, $hideDone, $mu
             Add-TaskTitle $srow $subTag $archived
 
             [void]$block.Children.Add($srow)
-            Add-UpdateDetails $block $sub 55 $archived
+            Add-UpdateDetails $block $sub 55 $archived $task
         }
 
         [void]$panel.Children.Add($block)
@@ -1403,7 +1457,8 @@ function Update-Count($page, $list, $hidden) {
     $done = Get-HiddenTaskCount $list
     $page.Progress.Maximum = [math]::Max(1, $list.Count)
     $page.Progress.Value = $done
-    $page.CountText.Text = "已完成 $done / $($list.Count)"
+    $prefix = if ($page -eq $DailyPage -and $script:currentDate -eq $script:calendarDay) { '今日完成' } else { '已完成' }
+    $page.CountText.Text = "$prefix $done / $($list.Count)"
     $info = "共 $($list.Count) 项 · 已完成 $done"
     if ($page -eq $DailyPage) {
         $out = @($list | Where-Object { $_.carry.to }).Count
@@ -1432,6 +1487,7 @@ function Update-HideButtons {
 
 function Render-Daily {
     Update-SkyDate
+    Update-CycleViews
     $DailyPage.Prompt.Text = if ($script:currentDate -eq [datetime]::Today.ToString('yyyy-MM-dd')) {
         '添加今日事项'
     } else {
@@ -1524,8 +1580,8 @@ function Show-InputDialog($title, $label, $default = '') {
 function Add-Task {
     $text = $InputBox.Text.Trim()
     if ($text -eq '') { return }
-    [void](Get-List $script:currentDate).Add((New-TaskObj $text ''))
-    Save-Notes
+    try { Add-LinkedTask $script:currentDate $text $DailyPage.InputGoal.Tag }
+    catch { Show-Notice "添加失败，输入已保留。$($_.Exception.Message)"; return }
     $InputBox.Text = ''
     Render-Daily
     [void]$InputBox.Focus()
@@ -1534,10 +1590,11 @@ function Add-Task {
 function Add-UndatedTask($page) {
     $text = $page.InputBox.Text.Trim()
     if (-not $text) { return }
-    [void](Get-List $page.Key).Add((New-TaskObj $text (Get-Date -Format 'yyyy-MM-dd')))
-    Save-Notes
+    try { Add-LinkedTask $page.Key $text $page.InputGoal.Tag }
+    catch { Show-Notice "添加失败，输入已保留。$($_.Exception.Message)"; return }
     $page.InputBox.Clear()
     Render-Undated $page
+    Update-CycleViews
     [void]$page.InputBox.Focus()
 }
 
@@ -1607,6 +1664,7 @@ function Sync-Calendar([string]$today) {
     }
     if ($script:batch -and $script:batch.Key -notin $TodoKey,$OngoingKey) { Close-TaskSelection }
     try {
+        [void](Sync-WorkCycle ([datetime]::Now))
         Invoke-DailyCarry $today
         $CarryWarning.Visibility = 'Collapsed'
     } catch {
@@ -1618,7 +1676,7 @@ function Sync-Calendar([string]$today) {
     }
     if ($script:currentDate -eq $script:calendarDay) { $script:currentDate = $today }
     $script:calendarDay = $today
-    Render-Daily
+    Render-AllTasks
 }
 
 $signalTimer = [Windows.Threading.DispatcherTimer]::new()
@@ -1627,6 +1685,7 @@ $signalTimer.Add_Tick({
     if ($window.OwnedWindows.Count -gt 0) { return }
     if ($sky.Hour -ne [datetime]::Now.Hour) { Update-SkyDate }
     Sync-Calendar ([datetime]::Today.ToString('yyyy-MM-dd'))
+    Update-CycleClock
     if ($showToday.WaitOne(0)) { Open-Today }
 })
 $window.Add_Closed({ $signalTimer.Stop(); $noticeTimer.Stop(); $showToday.Dispose() })
@@ -1638,8 +1697,8 @@ $window.Height = [math]::Min($window.Height, $workArea.Height - 48)
 $window.Left = $workArea.Right - $window.Width - 24
 $window.Top = $workArea.Bottom - $window.Height - 24
 
+Initialize-CycleViews
 Update-HideButtons
 Sync-Calendar $script:currentDate
-foreach ($page in $UndatedPages) { Render-Undated $page }
 [void]$InputBox.Focus()
 [void]$window.ShowDialog()

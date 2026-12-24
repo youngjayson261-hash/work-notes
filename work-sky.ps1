@@ -165,7 +165,12 @@ function Initialize-Sky {
                          'Sparks','Plane','Trail','Birds','Flight','Welcome','Pin','PinIcon','Greeting') {
         $sky[$name] = $window.FindName($name)
     }
-    $bitmap = [Windows.Media.Imaging.BitmapImage]::new([uri](Join-Path $scriptDir 'pikachu.png'))
+    $bitmap = [Windows.Media.Imaging.BitmapImage]::new()
+    $bitmap.BeginInit()
+    $bitmap.CacheOption = 'OnLoad'
+    $bitmap.UriSource = [uri](Join-Path $scriptDir 'pikachu.png')
+    $bitmap.EndInit()
+    $bitmap.Freeze()
     foreach ($part in $sky.LeftEar,$sky.RightEar,$sky.Tail,$sky.PikaBody) { $part.Source = $bitmap }
     foreach ($part in $sky.LeftEar,$sky.RightEar,$sky.Tail,$sky.Pika,$sky.Sparks,$sky.Plane) {
         if ($part.RenderTransform.IsFrozen) { $part.RenderTransform = $part.RenderTransform.Clone() }
@@ -184,11 +189,15 @@ function Initialize-Sky {
     $sky.PikaButton.Add_MouseEnter({ Show-PikaReaction })
     $sky.PikaButton.Add_Click({
         Show-PikaReaction -Celebrate
-        if ($taskTabs.SelectedIndex -eq 3) {
+        if ($taskTabs.SelectedItem -eq $FileTab) {
             Show-Notice '林哥，资料都在这里！'
             return
         }
-        $key = @($script:currentDate, $TodoKey, $OngoingKey)[$taskTabs.SelectedIndex]
+        if ($taskTabs.SelectedItem -eq $cycleTab -or ($taskTabs.SelectedIndex -eq 0 -and $script:currentDate -eq $script:calendarDay)) {
+            $hint = Get-CycleHint
+            if ($hint) { Show-Notice $hint; return }
+        }
+        $key = @($script:currentDate, $script:currentDate, $TodoKey, $OngoingKey)[$taskTabs.SelectedIndex]
         $items = Get-List $key
         $left = @($items | Where-Object { -not (Test-TaskFullyDone $_) -and -not $_.carry.to }).Count
         if ($left) { Show-Notice "林哥，还有 $left 件，加油！" }
